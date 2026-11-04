@@ -535,10 +535,8 @@ func (d *Downloader) huangguoAIContentBaseURL(ctx context.Context) string {
 	if len(routes) == 0 {
 		routes = d.discoverHuangguoAIRoutes(ctx, true)
 	}
-	for _, route := range routes {
-		if huangguoAIIsContentRoute(route) {
-			return strings.TrimRight(route, "/")
-		}
+	if len(routes) > 0 {
+		return strings.TrimRight(routes[0], "/")
 	}
 	return strings.TrimRight(huangguoAIBaseURL, "/")
 }
@@ -575,7 +573,7 @@ func huangguoAIIsHostRoute(raw string, contentOnly bool) bool {
 func huangguoAIIsContentHost(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
 	return host == "kmexvuoz.cc" || strings.HasSuffix(host, ".kmexvuoz.cc") ||
-		strings.HasSuffix(host, ".hwqlgzvsk.cc")
+		strings.HasSuffix(host, ".hwqlgzvsk.cc") || strings.HasSuffix(host, ".xxbgwypx.cc")
 }
 
 func huangguoAIIsKnownHost(raw string) bool {
@@ -605,21 +603,32 @@ func mediaEdgeHost(raw string) string {
 }
 
 func parseHuangguoAIRoutes(rawHTML string) []string {
-	re := regexp.MustCompile(`(?is)(?:data-url|href)\s*=\s*["'](https?://[^"']+)["']`)
+	dataURL := regexp.MustCompile(`(?is)data-url\s*=\s*["'](https?://[^"']+)["']`)
+	href := regexp.MustCompile(`(?is)href\s*=\s*["'](https?://[^"']+)["']`)
 	seen := map[string]bool{}
 	var routes []string
-	for _, match := range re.FindAllStringSubmatch(rawHTML, -1) {
-		if len(match) < 2 {
-			continue
+	accept := func(candidate string, authoritative bool) {
+		parsed, err := url.Parse(html.UnescapeString(candidate))
+		if err != nil || parsed.Hostname() == "" {
+			return
 		}
-		parsed, err := url.Parse(html.UnescapeString(match[1]))
-		if err != nil || parsed.Hostname() == "" || !huangguoAIIsContentHost(parsed.Hostname()) {
-			continue
+		if !authoritative && !huangguoAIIsContentHost(parsed.Hostname()) {
+			return
 		}
 		route := parsed.Scheme + "://" + parsed.Host
 		if !seen[route] {
 			seen[route] = true
 			routes = append(routes, route)
+		}
+	}
+	for _, match := range dataURL.FindAllStringSubmatch(rawHTML, -1) {
+		if len(match) >= 2 {
+			accept(match[1], true)
+		}
+	}
+	for _, match := range href.FindAllStringSubmatch(rawHTML, -1) {
+		if len(match) >= 2 {
+			accept(match[1], false)
 		}
 	}
 	return routes
