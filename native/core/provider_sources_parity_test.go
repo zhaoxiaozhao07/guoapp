@@ -227,24 +227,6 @@ func TestProviderCatalogRankingsUseProviderCatalogPages(t *testing.T) {
 			t.Fatalf("yeguo catalog ranking failed: %+v %v", page, err)
 		}
 	})
-	t.Run("dsd", func(t *testing.T) {
-		d := providerParityDownloader(t, func(request *http.Request, form url.Values) (*http.Response, error) {
-			switch request.URL.Path {
-			case "/":
-				return sourceFixtureResponse(request, http.StatusOK, `<a href="/index.php/vod/type/id/9.html">帝果分类</a>`), nil
-			case "/index.php/vod/type/id/9/page/1.html":
-				return sourceFixtureResponse(request, http.StatusOK, `<main class="lists"><a class="video-item" href="/index.php/vod/play/id/456/sid/1/nid/1.html"><span class="video-title">帝果榜一</span></a></main>`), nil
-			default:
-				t.Fatalf("unexpected dsd ranking request: %s", request.URL.String())
-			}
-			return nil, nil
-		})
-		board, _ := findRankingBoard("dsd-catalog")
-		page, err := d.fetchCatalogRankingPage(context.Background(), board, 1)
-		if err != nil || len(page.Items) != 1 || page.HasMore || page.Items[0].Drama.ID != "dsd:456" || page.Items[0].Drama.Cover != nil {
-			t.Fatalf("dsd catalog ranking failed: %+v %v", page, err)
-		}
-	})
 }
 
 func TestHuangjuPlaybackUsesSignedCookiesForPlaylist(t *testing.T) {

@@ -27,7 +27,6 @@ class RankingBoard {
     'huangguo-potential' => 'huangguoai',
     'huangju-hot' || 'huangju-new' => 'huangju',
     'yeguo-recommend' => 'yeguo',
-    'dsd-catalog' => 'dsd',
     _ => '',
   };
   factory RankingBoard.fromJson(Map<String, dynamic> json) => RankingBoard(

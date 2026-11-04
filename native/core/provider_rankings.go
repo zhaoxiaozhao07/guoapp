@@ -37,7 +37,6 @@ var rankingBoards = []rankingBoard{
 	{ID: "huangju-hot", Source: sourceHuangju, Name: "热门榜", Description: "剧果目录热门顺序，按源站返回顺序展示。"},
 	{ID: "huangju-new", Source: sourceHuangju, Name: "最新榜", Description: "剧果最新目录顺序，按源站返回顺序展示。", path: huangjuNewestCategory},
 	{ID: "yeguo-recommend", Source: sourceYeguo, Name: "目录榜", Description: "野果默认目录顺序，按源站返回顺序展示。"},
-	{ID: "dsd-catalog", Source: sourceDSD, Name: "目录榜", Description: "帝果分类目录聚合顺序，按源站返回顺序展示。"},
 }
 
 type rankingItem struct {
@@ -85,7 +84,7 @@ func cloneRankingPage(page rankingPage) rankingPage {
 }
 
 func singlePageRankingBoard(board rankingBoard) bool {
-	return board.Source == sourceHuangguoAI || board.Source == sourceDSD
+	return board.Source == sourceHuangguoAI
 }
 
 func rankingDramaWithoutImages(drama Drama) Drama {

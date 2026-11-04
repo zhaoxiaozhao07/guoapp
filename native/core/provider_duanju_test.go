@@ -29,12 +29,12 @@ func duanjuFixtureDownloader(t *testing.T, handler http.HandlerFunc) (*Downloade
 }
 
 func TestDuanjuRegistryKeepsDistinctIdentitiesFromExistingSources(t *testing.T) {
-	existing := []string{sourceHongguo, sourceHuangdou, sourceHuangju, sourceYeguo, sourceDSD, sourceHuangguoAI, sourceHuangguoVideo, sourceCloudFront}
+	existing := []string{sourceHongguo, sourceHuangdou, sourceHuangju, sourceYeguo, sourceHuangguoAI, sourceHuangguoVideo, sourceCloudFront}
 	seen := map[string]bool{}
 	for _, source := range existing {
 		seen[source] = true
 	}
-	if len(duanjuProviderCatalog) != 12 {
+	if len(duanjuProviderCatalog) != 9 {
 		t.Fatalf("duanju catalog should register 12 sources, got %d", len(duanjuProviderCatalog))
 	}
 	for _, spec := range duanjuProviderCatalog {
@@ -106,42 +106,6 @@ func TestDuanjuYaguoParsesCatalogDetailAndSearch(t *testing.T) {
 	found, err := d.searchYaguo(context.Background(), "样本")
 	if err != nil || len(found) != 1 || found[0].ID != "yaguo:77" {
 		t.Fatalf("yaguo search failed: %+v %v", found, err)
-	}
-}
-
-func TestDuanjuGuanguoPostsJSONBodyAndReadsEpisodes(t *testing.T) {
-	d, server := duanjuFixtureDownloader(t, func(writer http.ResponseWriter, request *http.Request) {
-		writer.Header().Set("Content-Type", "application/json")
-		if request.Method != http.MethodPost {
-			t.Errorf("guanguo catalog must use POST, got %s", request.Method)
-		}
-		if !strings.Contains(request.URL.Path, "/drama/home/search") {
-			http.NotFound(writer, request)
-			return
-		}
-		var payload map[string]any
-		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
-			t.Errorf("guanguo body is not JSON: %v", err)
-		}
-		if payload["pageSize"] != float64(30) {
-			t.Errorf("guanguo payload page size is wrong: %+v", payload)
-		}
-		_, _ = writer.Write([]byte(`{"code":200,"msg":"success","data":[{"title":"九转星辰诀","oneId":"110000042659853849","shortPlayTag":["玄幻仙侠"],"viewCount":658970,"description":"天才少年","horzPoster":"https://pic.cdn.example.cn/a.jpg","episodeCount":81}]}`))
-	})
-	d.providerHosts[sourceGuanguo] = server.URL
-
-	items, _, err := d.fetchGuanguoCatalogPage(context.Background(), 1, "")
-	if err != nil || len(items) != 1 {
-		t.Fatalf("guanguo catalog failed: %+v %v", items, err)
-	}
-	if items[0].ID != "guanguo:110000042659853849" || items[0].EpisodeCount != json.Number("81") {
-		t.Fatalf("guanguo catalog is wrong: %+v", items[0])
-	}
-	if items[0].Views != "65.9万次播放" {
-		t.Fatalf("guanguo views text is wrong: %q", items[0].Views)
-	}
-	if items[0].Cover != "https://pic.cdn.example.cn/a.jpg" {
-		t.Fatalf("guanguo cover is wrong: %q", items[0].Cover)
 	}
 }
 
@@ -339,7 +303,7 @@ func TestDuanjuHeguoParsesNextDataWrappedResponses(t *testing.T) {
 }
 
 func TestDuanjuSearchSupportMatchesReferenceScripts(t *testing.T) {
-	supported := []string{sourceYaguo, sourceMaoguo, sourceFanguo, sourceGuanguo, sourceHeguo, sourceXingguo, sourceHuaguo, sourceNiuguo, sourceWangguo, sourceFaguo, sourcePiguo, sourceWuguo}
+	supported := []string{sourceYaguo, sourceMaoguo, sourceFanguo, sourceHeguo, sourceXingguo, sourceHuaguo, sourceWangguo, sourcePiguo, sourceWuguo}
 	for _, source := range supported {
 		if !duanjuSupportsSearch(source) {
 			t.Fatalf("%s should support online search", source)
@@ -351,7 +315,7 @@ func TestDuanjuSearchSupportMatchesReferenceScripts(t *testing.T) {
 	if duanjuSupportsSearch(sourceHongguo) {
 		t.Fatal("duanju search support leaked onto an existing source")
 	}
-	for _, source := range []string{sourceYaguo, sourceGuanguo, sourceHuaguo, sourceNiuguo, sourceWangguo, sourceFaguo, sourcePiguo, sourceWuguo} {
+	for _, source := range []string{sourceYaguo, sourceHuaguo, sourceWangguo, sourcePiguo, sourceWuguo} {
 		if !duanjuSupportsPaging(source) {
 			t.Fatalf("%s should support paging", source)
 		}
@@ -452,24 +416,6 @@ func TestDuanjuNiuguoResolverRejectsMissingEpisodeID(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "解析 ID") {
 		t.Fatalf("niuguo resolver error is unhelpful: %v", err)
-	}
-}
-
-func TestDuanjuGuanguoEmptyDetailIsReportedAsUpstream(t *testing.T) {
-	d, _ := duanjuFixtureDownloader(t, func(writer http.ResponseWriter, request *http.Request) {
-		if !strings.Contains(request.URL.Path, "shortVideoDetail") {
-			writer.WriteHeader(http.StatusNotFound)
-			return
-		}
-		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = writer.Write([]byte(`{"code":200,"msg":"success","data":null,"title":null}`))
-	})
-	_, _, err := d.fetchGuanguoDetail(context.Background(), "110000042659853849")
-	if err == nil {
-		t.Fatal("guanguo empty detail should fail")
-	}
-	if !strings.Contains(err.Error(), "返回空数据") {
-		t.Fatalf("guanguo empty detail error should blame upstream, got %v", err)
 	}
 }
 
