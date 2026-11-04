@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,19 +50,19 @@ func firstPresent(values map[string]any, keys ...string) any {
 }
 
 func (d *Downloader) fetchYeguoCategories(ctx context.Context) ([]nativeCategory, error) {
-	data, err := d.yeguoClient().call(ctx, "/api/home/contentOptions", nil)
+	data, err := d.yeguoClient().call(ctx, "/api/theater/exploreList", url.Values{"page": {"1"}, "limit": {"1"}})
 	if err != nil {
 		return nil, err
 	}
-	filters, valid := data["video_filter"].(map[string]any)
-	if !valid {
-		return nil, errors.New("野果分类数据格式无效")
-	}
 	var categories []nativeCategory
 	seen := map[string]bool{}
-	for _, field := range yeguoFilterFields {
-		filter, _ := filters[field].(map[string]any)
-		options, _ := filter["list"].([]any)
+	for _, entry := range anyList(data["filters"]) {
+		filter, _ := entry.(map[string]any)
+		field, title := mapString(filter, "key"), mapString(filter, "title")
+		if !slices.Contains(yeguoFilterFields, field) || title == "" {
+			continue
+		}
+		options, _ := filter["options"].([]any)
 		if len(options) > 300 {
 			return nil, errors.New("野果分类条目过多")
 		}

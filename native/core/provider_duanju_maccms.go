@@ -46,6 +46,9 @@ func maccmsEpisodeNodes(document *html.Node) []*html.Node {
 		}
 	}
 	if len(nodes) == 0 {
+		collect(maccmsClassMatcher("seq"))
+	}
+	if len(nodes) == 0 {
 		nodes = providerHTMLNodes(document, func(node *html.Node) bool {
 			return node.Data == "a" && maccmsEpisodeLink.MatchString(providerHTMLAttr(node, "href"))
 		})
@@ -377,6 +380,7 @@ func maccmsDetailCandidates(source, base, sourceID string) []string {
 		}
 	case sourcePiguo:
 		return []string{
+			fmt.Sprintf("%s/%s", base, sourceID),
 			fmt.Sprintf("%s/movie/%s", base, sourceID),
 			fmt.Sprintf("%s/p/66/d/%s", base, sourceID),
 		}

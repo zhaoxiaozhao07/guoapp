@@ -42,6 +42,7 @@ var (
 	yeguoTransitWords     = regexp.MustCompile(`(?s)\bwords\s*=\s*["']([^"']+)["']\s*\.split\(["'],["']\)`)
 	yeguoTransitLiteral   = regexp.MustCompile(`https?://[a-z0-9-]+(?:\.[a-z0-9-]+)+/?`)
 	yeguoTransitHostLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	yeguoAPIBaseLiteral   = regexp.MustCompile("(?i)(?:\\(\\)\\s*=>\\s*|[\"'\x60])((?:https?:)?//[^\"'\x60]+/api\\.php)[\"'\x60]")
 )
 
 type yeguoAccess struct {
@@ -302,6 +303,11 @@ func (client *yeguoAPIClient) do(ctx context.Context, request *http.Request, tim
 	return response, nil
 }
 
+func validYeguoAPIBase(raw string) bool {
+	address, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && isProviderHTTPMediaURL(raw) && address.User == nil && address.RawQuery == "" && address.Fragment == ""
+}
+
 func yeguoAPIBase(document *html.Node, configured string) (string, error) {
 	base := strings.TrimRight(configured, "/")
 	if base == "" {
@@ -423,9 +429,9 @@ func (client *yeguoAPIClient) discoverConfigurationAt(ctx context.Context, site 
 	if err != nil {
 		return nil, err
 	}
-	apiBase, err := yeguoAPIBase(document, d.cfg.YeguoAPIURL)
-	if err != nil {
-		return nil, err
+	apiBase, baseErr := yeguoAPIBase(document, d.cfg.YeguoAPIURL)
+	if baseErr != nil {
+		apiBase = ""
 	}
 	entry := ""
 	for _, script := range providerHTMLNodes(document, func(node *html.Node) bool {
@@ -448,7 +454,11 @@ func (client *yeguoAPIClient) discoverConfigurationAt(ctx context.Context, site 
 	})
 	seen := map[string]bool{}
 	var lastErr error
+	var pending *yeguoAccess
 	for _, imported := range imports {
+		if pending != nil && apiBase != "" {
+			break
+		}
 		if len(imported[1]) > 2400 {
 			continue
 		}
@@ -469,18 +479,27 @@ func (client *yeguoAPIClient) discoverConfigurationAt(ctx context.Context, site 
 			}
 			continue
 		}
-		access := parseYeguoPublicConfiguration(body)
-		if access == nil {
-			continue
+		if apiBase == "" {
+			if match := yeguoAPIBaseLiteral.FindStringSubmatch(body); len(match) > 1 && validYeguoAPIBase(match[1]) {
+				apiBase = strings.TrimRight(match[1], "/")
+			}
 		}
-		var identifier [16]byte
-		if _, err := rand.Read(identifier[:]); err != nil {
-			return nil, errors.New("无法初始化野果请求会话")
+		if pending == nil {
+			pending = parseYeguoPublicConfiguration(body)
 		}
-		access.base, access.site, access.identifier, access.loadedAt = apiBase, site, hex.EncodeToString(identifier[:]), time.Now()
-		return access, nil
 	}
-	return nil, errors.Join(errors.New("野果接口配置已变化，暂时无法解码，请稍后重试"), lastErr)
+	if pending == nil {
+		return nil, errors.Join(errors.New("野果接口配置已变化，暂时无法解码，请稍后重试"), lastErr)
+	}
+	if apiBase == "" {
+		return nil, errors.New("野果页面未提供有效的接口入口")
+	}
+	var identifier [16]byte
+	if _, err := rand.Read(identifier[:]); err != nil {
+		return nil, errors.New("无法初始化野果请求会话")
+	}
+	pending.base, pending.site, pending.identifier, pending.loadedAt = apiBase, site, hex.EncodeToString(identifier[:]), time.Now()
+	return pending, nil
 }
 
 func decodeYeguoJSONObject(body []byte) (map[string]any, error) {
