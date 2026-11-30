@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -82,7 +81,7 @@ func providerSourceForURL(raw string) string {
 }
 
 func (d *Downloader) providerURLCandidates(raw string) []string {
-	source := providerSourceForURL(raw)
+	source := d.providerSourceForURL(raw)
 	if source == "" || source == sourceHuangju || source == sourceYeguo || isDuanjuProviderSource(source) {
 		return []string{raw}
 	}
@@ -101,7 +100,7 @@ func (d *Downloader) providerURLCandidates(raw string) []string {
 	}
 	add(rehostProviderURL(parsed, preferred))
 	configured := d.providerBaseURL(source)
-	if source == sourceHuangguoAI && !huangguoAIIsContentRoute(configured) {
+	if source == sourceHuangguoAI && !d.isHuangguoAIContentRoute(configured) {
 		for _, route := range routes {
 			add(rehostProviderURL(parsed, route))
 		}
@@ -115,7 +114,7 @@ func (d *Downloader) providerURLCandidates(raw string) []string {
 			add(rehostProviderURL(parsed, route))
 		}
 	}
-	if providerSourceForURL(configured) == "" {
+	if d.providerSourceForURL(configured) == "" {
 		return candidates
 	}
 	for _, candidate := range providerURLCandidates(raw) {
@@ -187,25 +186,19 @@ func (d *Downloader) resolveProviderMedia(ctx context.Context, task Task) (provi
 		responses := &playbackResponseURLs{}
 		pageContext := context.WithValue(ctx, playbackResponseURLsKey{}, responses)
 		pageURL := chapter.PageURL
+		sourceID := ""
+		episode := chapter.EpisodeString(task.Index)
 		if chapter.Source == sourceHuangguoAI {
-			sourceID := ""
 			if _, parsedID, ok := splitProviderDramaID(task.DramaID); ok {
 				sourceID = parsedID
 			}
 			if sourceID == "" {
 				return providerMedia{}, fmt.Errorf("黄果播放页缺少有效剧集 ID")
 			}
-			episode := chapter.EpisodeString(task.Index)
 			base := d.huangguoAIContentBaseURL(ctx)
 			pageURL = huangguoAIPlaybackPageURL(base, sourceID, episode)
 			pageContext = context.WithValue(pageContext, providerTextValidatorKey{}, providerTextValidator(func(body, effectiveURL string) error {
-				if err := validateHuangguoAIPlaybackPage(body, effectiveURL, sourceID, episode); err != nil {
-					return err
-				}
-				if mediaURL := parseAIVideoURL(body, effectiveURL); !isProviderHTTPMediaURL(mediaURL) {
-					return errors.New("黄果播放页未返回有效播放地址")
-				}
-				return nil
+				return validateHuangguoAIPlaybackPage(body, effectiveURL, sourceID, episode)
 			}))
 		}
 		body, err := d.fetchProviderText(pageContext, pageURL, media.Referer)
@@ -217,10 +210,18 @@ func (d *Downloader) resolveProviderMedia(ctx context.Context, task Task) (provi
 		}
 		if chapter.Source == sourceHuangguoAI {
 			media.URL = parseAIVideoURL(body, pageURL)
+			media.Referer = pageURL
+			if !isProviderHTTPMediaURL(media.URL) {
+				dynamicMedia, playErr := d.fetchHuangguoAIPlayback(ctx, pageOrigin(pageURL), pageURL, sourceID, episode)
+				if playErr != nil {
+					return providerMedia{}, playErr
+				}
+				media = dynamicMedia
+			}
 		} else {
 			media.URL = parseDataHLS(body, pageURL)
+			media.Referer = pageURL
 		}
-		media.Referer = pageURL
 	}
 	if !isProviderHTTPMediaURL(media.URL) {
 		return providerMedia{}, fmt.Errorf("%s 未返回有效播放地址，请刷新章节或确认站点访问权限", chapter.Source)

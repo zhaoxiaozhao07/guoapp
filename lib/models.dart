@@ -10,16 +10,12 @@ class SourceSite {
   bool get onlineSearch => id == 'hongguo' || pagedSearch;
   bool get pagedSearch =>
       id == 'huangguoai' ||
+      id == 'cloudfront' ||
       id == 'huangju' ||
       id == 'yeguo' ||
       duanjuPaged;
-  bool get duanjuPaged => const {
-    'yaguo',
-    'huaguo',
-    'wangguo',
-    'piguo',
-    'wuguo',
-  }.contains(id);
+  bool get duanjuPaged =>
+      const {'yaguo', 'huaguo', 'wangguo', 'piguo', 'wuguo'}.contains(id);
   bool get searchSuggestions => id == 'hongguo';
   String get groupId => switch (id) {
     'huangguo-video' || 'huangguoai' || 'cloudfront' => 'huangguo',

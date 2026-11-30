@@ -206,7 +206,7 @@ func (d *Downloader) doMediaRequestWithClient(request *http.Request, client *htt
 }
 
 func (d *Downloader) doHuangguoAIMediaTLSFallback(request *http.Request, client *http.Client, original error) (*http.Response, error) {
-	if providerSourceForURL(request.Header.Get("Referer")) != sourceHuangguoAI || !isCertificateValidationError(original) {
+	if d.providerSourceForURL(request.Header.Get("Referer")) != sourceHuangguoAI || !isCertificateValidationError(original) {
 		return nil, original
 	}
 	insecureClient, ok := insecureTLSClient(client)

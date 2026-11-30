@@ -49,17 +49,7 @@ func (d *Downloader) fetchLegacyCatalogCategoryPage(ctx context.Context, page in
 				continue
 			}
 			seen[drama.ID] = true
-			drama.SourceID, drama.Source = drama.ID, sourceCloudFront
-			drama.ID = providerDramaID(sourceCloudFront, drama.SourceID)
-			drama.ChannelName = tab.Name
-			drama.CategoryName = firstNonEmpty(drama.CategoryName, drama.CategoryNameSnake, drama.Category, tab.Name)
-			for _, cover := range []any{drama.CoverURL, drama.CoverURLSnake, drama.Cover, drama.ImageURL, drama.ImageURLSnake, drama.Image, drama.Img, drama.Pic, drama.Picture, drama.Poster, drama.Thumb, drama.Thumbnail} {
-				if address := legacyCoverURL(cover); address != "" {
-					drama.Cover, drama.CoverURL = address, address
-					break
-				}
-			}
-			items = append(items, drama)
+			items = append(items, normalizeLegacyDrama(drama, tab.Name))
 		}
 	}
 	if category != "" {
@@ -72,6 +62,48 @@ func (d *Downloader) fetchLegacyCatalogCategoryPage(ctx context.Context, page in
 		}
 	}
 	return items, hasMore, errors.Join(failures...)
+}
+
+func normalizeLegacyDrama(drama Drama, channelName string) Drama {
+	drama.SourceID, drama.Source = drama.ID, sourceCloudFront
+	drama.ID = providerDramaID(sourceCloudFront, drama.SourceID)
+	if channelName != "" {
+		drama.ChannelName = channelName
+	}
+	drama.CategoryName = firstNonEmpty(drama.CategoryName, drama.CategoryNameSnake, drama.Category, channelName)
+	for _, cover := range []any{drama.CoverURL, drama.CoverURLSnake, drama.Cover, drama.ImageURL, drama.ImageURLSnake, drama.Image, drama.Img, drama.Pic, drama.Picture, drama.Poster, drama.Thumb, drama.Thumbnail} {
+		if address := legacyCoverURL(cover); address != "" {
+			drama.Cover, drama.CoverURL = address, address
+			break
+		}
+	}
+	return drama
+}
+
+func (d *Downloader) searchLegacyDramas(ctx context.Context, query string, page int) ([]Drama, bool, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, false, errors.New("搜索关键词不能为空")
+	}
+	page = max(1, page)
+	pageSize := max(1, d.cfg.PageSize)
+	var result listResponse
+	err := d.fetchAPI(ctx, "/api/app/playlet/keyword/search", map[string]any{
+		"keyword": query, "pageNumber": page, "pageSize": pageSize,
+	}, &result)
+	if err != nil {
+		return nil, false, err
+	}
+	seen := map[string]bool{}
+	items := make([]Drama, 0, len(result.List))
+	for _, drama := range result.List {
+		if drama.ID == "" || seen[drama.ID] {
+			continue
+		}
+		seen[drama.ID] = true
+		items = append(items, normalizeLegacyDrama(drama, ""))
+	}
+	return items, len(result.List) >= pageSize, nil
 }
 
 func (d *Downloader) fetchLegacyChapters(ctx context.Context, sourceID string) (string, []Chapter, error) {

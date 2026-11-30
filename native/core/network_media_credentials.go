@@ -10,11 +10,13 @@ import (
 )
 
 type providerMediaCredentials struct {
-	cookie    string
-	origin    string
-	referer   string
-	userAgent string
-	expires   time.Time
+	cookie          string
+	origin          string
+	referer         string
+	userAgent       string
+	headers         map[string]string
+	playlistHeaders map[string]string
+	expires         time.Time
 }
 
 type providerMediaCredentialsKey struct{}
@@ -55,13 +57,41 @@ func (credentials *providerMediaCredentials) apply(request *http.Request) error 
 			request.Header.Set("Origin", providerMediaOrigin(address))
 		}
 	}
-	if providerMediaOrigin(request.URL) == credentials.origin {
-		if !validProviderMediaCredentials(credentials, 0) {
-			return errors.New("播放凭证已过期，请重新解析播放")
+	isPlaylist := request.URL != nil && strings.HasSuffix(strings.ToLower(request.URL.Path), ".m3u8")
+	for key, value := range credentials.headers {
+		if validProviderMediaHeader(key, value) {
+			request.Header.Set(key, value)
 		}
-		request.Header.Set("Cookie", credentials.cookie)
+	}
+	for key, value := range credentials.playlistHeaders {
+		if isPlaylist && validProviderMediaHeader(key, value) {
+			request.Header.Set(key, value)
+		}
+	}
+	if credentials.cookie != "" {
+		if providerMediaOrigin(request.URL) == credentials.origin {
+			if !validProviderMediaCredentials(credentials, 0) {
+				return errors.New("播放凭证已过期，请重新解析播放")
+			}
+			request.Header.Set("Cookie", credentials.cookie)
+		}
+	} else if !credentials.expires.IsZero() && !validProviderMediaCredentials(credentials, 0) {
+		return errors.New("播放凭证已过期，请重新解析播放")
 	}
 	return nil
+}
+
+func validProviderMediaHeader(key, value string) bool {
+	key = strings.TrimSpace(key)
+	value = strings.TrimSpace(value)
+	if key == "" || value == "" || strings.ContainsAny(key+value, "\r\n") {
+		return false
+	}
+	switch strings.ToLower(key) {
+	case "host", "cookie", "authorization", "content-length", "transfer-encoding":
+		return false
+	}
+	return true
 }
 
 func (credentials *providerMediaCredentials) client(client *http.Client) *http.Client {

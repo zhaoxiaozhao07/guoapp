@@ -36,8 +36,8 @@ var (
 	huangguoAIBaseURL    = "https://huangguoai.ai"
 	huangguoVideoBaseURL = "https://huangguo.video"
 
-	huangguoAISlugs     = []string{"recommend", "newest", "ai-duanju", "ai-manju", "ai-huanlian", "ai-mogai", "ranks/hot"}
-	huangguoAITypeNames = map[string]string{"recommend": "精选推荐", "newest": "最近上新", "ai-duanju": "AI成人短剧", "ai-manju": "AI成人漫剧", "ai-huanlian": "AI换脸", "ai-mogai": "AI魔改", "ranks/hot": "排行榜"}
+	huangguoAISlugs     = []string{"recommend", "newest", "original", "ai-duanju", "ai-manju", "ranks/hot"}
+	huangguoAITypeNames = map[string]string{"recommend": "精选推荐", "newest": "最近上新", "original": "黄果原创", "ai-duanju": "AI成人短剧", "ai-manju": "AI成人漫剧", "ai-huanlian": "AI换脸", "ai-mogai": "AI魔改", "ranks/hot": "排行榜"}
 
 	reDetailHref      = regexp.MustCompile(`(?is)<a\b[^>]*href=["']([^"']*/(?:detail|video)/([^"'/?#]+)[^"']*)["'][^>]*>.*?</a>`)
 	reDramaCardStart  = regexp.MustCompile(`(?is)<div\b[^>]*class=["'][^"']*\bhg-drama-card\b[^"']*["'][^>]*>`)
@@ -400,8 +400,8 @@ func (d *Downloader) fetchProviderText(ctx context.Context, rawURL, referer stri
 			if agent, ok := ctx.Value(providerTextUserAgentKey{}).(string); ok && agent != "" {
 				req.Header.Set("User-Agent", agent)
 			}
-			if providerSourceForURL(rawURL) != "" {
-				req.Header.Set("Referer", providerRefererForURL(candidate, referer))
+			if d.providerSourceForURL(rawURL) != "" {
+				req.Header.Set("Referer", d.providerRefererForURL(candidate, referer))
 			} else {
 				req.Header.Set("Referer", referer)
 			}
@@ -443,7 +443,7 @@ func (d *Downloader) fetchProviderText(ctx context.Context, rawURL, referer stri
 			if resp.Request != nil && resp.Request.URL != nil {
 				effectiveURL = resp.Request.URL
 			}
-			if providerSourceForURL(rawURL) == sourceHuangguoAI && !huangguoAIIsKnownHost(effectiveURL.String()) {
+			if d.providerSourceForURL(rawURL) == sourceHuangguoAI && !d.isHuangguoAIKnownURL(effectiveURL.String()) {
 				lastErr = errors.New("黄果入口已切换，请重试当前剧集")
 				continue
 			}
@@ -453,7 +453,7 @@ func (d *Downloader) fetchProviderText(ctx context.Context, rawURL, referer stri
 					continue
 				}
 			}
-			if source := providerSourceForURL(rawURL); source != "" {
+			if source := d.providerSourceForURL(rawURL); source != "" {
 				d.providerMu.Lock()
 				d.providerHosts[source] = effectiveURL.Scheme + "://" + effectiveURL.Host
 				d.providerMu.Unlock()
@@ -528,7 +528,7 @@ func (d *Downloader) huangguoAIContentBaseURL(ctx context.Context) string {
 	if configured != "" && !huangguoAIIsDeprecatedRoute(configured) && !huangguoAIIsProviderRoute(configured) {
 		return configured
 	}
-	if huangguoAIIsContentRoute(configured) {
+	if d.isHuangguoAIContentRoute(configured) {
 		return configured
 	}
 	routes := d.discoverHuangguoAIRoutes(ctx, false)
@@ -539,6 +539,68 @@ func (d *Downloader) huangguoAIContentBaseURL(ctx context.Context) string {
 		return strings.TrimRight(routes[0], "/")
 	}
 	return strings.TrimRight(huangguoAIBaseURL, "/")
+}
+
+func (d *Downloader) huangguoAIRouteSnapshot() []string {
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	out := append([]string(nil), d.huangguoAIRoutes...)
+	if preferred := strings.TrimSpace(d.providerHosts[sourceHuangguoAI]); preferred != "" {
+		out = append(out, preferred)
+	}
+	return out
+}
+
+func (d *Downloader) isHuangguoAIContentRoute(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "huangguoai.ai" || huangguoAIIsDeprecatedRoute(raw) {
+		return false
+	}
+	if huangguoAIIsContentHost(host) {
+		return true
+	}
+	for _, route := range d.huangguoAIRouteSnapshot() {
+		if candidate, parseErr := url.Parse(strings.TrimSpace(route)); parseErr == nil && strings.EqualFold(candidate.Hostname(), host) {
+			return true
+		}
+	}
+	if configured := strings.TrimSpace(d.cfg.HuangguoAIURL); configured != "" && !huangguoAIIsDeprecatedRoute(configured) {
+		if candidate, parseErr := url.Parse(configured); parseErr == nil && strings.EqualFold(candidate.Hostname(), host) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Downloader) isHuangguoAIKnownURL(raw string) bool {
+	return huangguoAIIsKnownHost(raw) || d.isHuangguoAIContentRoute(raw)
+}
+
+func (d *Downloader) providerSourceForURL(raw string) string {
+	if source := providerSourceForURL(raw); source != "" {
+		return source
+	}
+	if d.isHuangguoAIKnownURL(raw) {
+		return sourceHuangguoAI
+	}
+	return ""
+}
+
+func (d *Downloader) providerRefererForURL(candidate, fallback string) string {
+	target, err := url.Parse(candidate)
+	previous, previousErr := url.Parse(fallback)
+	if err != nil || target.Host == "" || previousErr != nil || previous.Host == "" {
+		return fallback
+	}
+	if source := d.providerSourceForURL(fallback); source != "" && (source == d.providerSourceForURL(candidate) || d.providerSourceForURL(candidate) == "") {
+		previous.Scheme, previous.Host = target.Scheme, target.Host
+	}
+	previous.Fragment = ""
+	return previous.String()
 }
 
 func huangguoAIIsContentRoute(raw string) bool {
@@ -573,7 +635,9 @@ func huangguoAIIsHostRoute(raw string, contentOnly bool) bool {
 func huangguoAIIsContentHost(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
 	return host == "kmexvuoz.cc" || strings.HasSuffix(host, ".kmexvuoz.cc") ||
-		strings.HasSuffix(host, ".hwqlgzvsk.cc") || strings.HasSuffix(host, ".xxbgwypx.cc")
+		strings.HasSuffix(host, ".hwqlgzvsk.cc") || strings.HasSuffix(host, ".xxbgwypx.cc") ||
+		strings.HasSuffix(host, ".qxeylvrkf.cc") || strings.HasSuffix(host, ".qdzsjtzsb.cc") ||
+		host == "huangguodrama.io" || strings.HasSuffix(host, ".huangguodrama.io")
 }
 
 func huangguoAIIsKnownHost(raw string) bool {
@@ -609,10 +673,14 @@ func parseHuangguoAIRoutes(rawHTML string) []string {
 	var routes []string
 	accept := func(candidate string, authoritative bool) {
 		parsed, err := url.Parse(html.UnescapeString(candidate))
-		if err != nil || parsed.Hostname() == "" {
+		if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 			return
 		}
-		if !authoritative && !huangguoAIIsContentHost(parsed.Hostname()) {
+		host := strings.ToLower(parsed.Hostname())
+		if host == "huangguoai.ai" || huangguoAIIsDeprecatedRoute(parsed.String()) {
+			return
+		}
+		if !authoritative && !huangguoAIIsContentHost(host) {
 			return
 		}
 		route := parsed.Scheme + "://" + parsed.Host
@@ -647,6 +715,19 @@ func huangguoAISearchResultHTML(rawHTML string) string {
 	return rawHTML
 }
 
+func huangguoAIListHTML(rawHTML string) string {
+	if block := huangguoClassBlock(rawHTML, "hg-list-page"); block != "" {
+		return block
+	}
+	if index := strings.Index(rawHTML, `class="hg-list-page`); index >= 0 {
+		return rawHTML[index:]
+	}
+	if index := strings.Index(rawHTML, `class='hg-list-page`); index >= 0 {
+		return rawHTML[index:]
+	}
+	return rawHTML
+}
+
 func (d *Downloader) searchHuangguoAI(ctx context.Context, query string, page int) ([]Drama, bool, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -657,7 +738,7 @@ func (d *Downloader) searchHuangguoAI(ctx context.Context, query string, page in
 	addRoute := func(routes []string, seen map[string]bool, bases *[]string) {
 		for _, route := range routes {
 			route = strings.TrimRight(strings.TrimSpace(route), "/")
-			if !huangguoAIIsContentRoute(route) || seen[route] {
+			if !d.isHuangguoAIContentRoute(route) || seen[route] {
 				continue
 			}
 			seen[route] = true
@@ -670,11 +751,11 @@ func (d *Downloader) searchHuangguoAI(ctx context.Context, query string, page in
 	for pass := 0; pass < 2; pass++ {
 		seen := map[string]bool{}
 		var bases []string
-		addRoute(d.huangguoAIRoutes, seen, &bases)
-		addRoute([]string{d.huangguoAIContentBaseURL(ctx)}, seen, &bases)
-		if pass == 1 {
-			bases = nil
-			seen = map[string]bool{}
+		if pass == 0 {
+			addRoute(d.huangguoAIRouteSnapshot(), seen, &bases)
+			addRoute([]string{d.huangguoAIContentBaseURL(ctx)}, seen, &bases)
+			addRoute(d.huangguoAIRouteSnapshot(), seen, &bases)
+		} else {
 			addRoute(d.discoverHuangguoAIRoutes(ctx, true), seen, &bases)
 		}
 		for _, base := range bases {
@@ -682,7 +763,8 @@ func (d *Downloader) searchHuangguoAI(ctx context.Context, query string, page in
 			if page > 1 {
 				address += strconv.Itoa(page) + "/"
 			}
-			body, err := d.fetchProviderText(ctx, address, base+"/search/")
+			exactCtx := context.WithValue(ctx, providerTextExactURLKey{}, true)
+			body, err := d.fetchProviderText(exactCtx, address, base+"/search/")
 			if err != nil {
 				lastErr = err
 				continue
@@ -1019,7 +1101,27 @@ func parseHuangguoAIEpisodes(rawHTML, pageURL, sourceID string) []providerEpisod
 			episodeURL := huangguoAIPlaybackPageURL(base, expectedID, strconv.Itoa(number))
 			addEpisode(fmt.Sprintf("ep-%d", number), fmt.Sprintf("第%d集", number), episodeURL, aiEpisodeMedia(initialData, key, pageURL))
 		}
-		total := aiEpisodeNumber(mapString(initialData, "total", "episode", "episodes"))
+		total := max(
+			aiEpisodeNumber(mapString(initialData, "total", "episode", "episodes")),
+			huangguoAITrackingEpisodeTotal(initialData),
+		)
+		if trackingEpisodes, ok := initialData["trackingEpisodes"].(map[string]any); ok {
+			epKeys := make([]string, 0, len(trackingEpisodes))
+			for key := range trackingEpisodes {
+				epKeys = append(epKeys, key)
+			}
+			sort.SliceStable(epKeys, func(i, j int) bool {
+				return aiEpisodeNumber(epKeys[i]) < aiEpisodeNumber(epKeys[j])
+			})
+			for _, key := range epKeys {
+				number := aiEpisodeNumber(key)
+				if number <= 0 {
+					continue
+				}
+				episodeURL := huangguoAIPlaybackPageURL(base, expectedID, strconv.Itoa(number))
+				addEpisode(fmt.Sprintf("ep-%d", number), fmt.Sprintf("第%d集", number), episodeURL, aiEpisodeMedia(initialData, strconv.Itoa(number), pageURL))
+			}
+		}
 		for number := 1; number <= total; number++ {
 			episodeURL := huangguoAIPlaybackPageURL(base, expectedID, strconv.Itoa(number))
 			addEpisode(fmt.Sprintf("ep-%d", number), fmt.Sprintf("第%d集", number), episodeURL, aiEpisodeMedia(initialData, strconv.Itoa(number), pageURL))
@@ -1027,6 +1129,187 @@ func parseHuangguoAIEpisodes(rawHTML, pageURL, sourceID string) []providerEpisod
 	}
 	sortProviderEpisodes(episodes)
 	return episodes
+}
+
+func huangguoAITrackingEpisodeTotal(data map[string]any) int {
+	total := 0
+	if tracking, ok := data["tracking"].(map[string]any); ok {
+		if count := aiEpisodeNumber(mapString(tracking, "total_episode", "totalEpisode", "episodes")); count > total {
+			total = count
+		}
+	}
+	if trackingEpisodes, ok := data["trackingEpisodes"].(map[string]any); ok {
+		if len(trackingEpisodes) > total {
+			total = len(trackingEpisodes)
+		}
+		for key := range trackingEpisodes {
+			if number := aiEpisodeNumber(key); number > total {
+				total = number
+			}
+		}
+	}
+	return total
+}
+
+func (d *Downloader) fetchHuangguoAIPlayback(ctx context.Context, origin, pageURL, sourceID, episode string) (providerMedia, error) {
+	sourceID = cleanID(sourceID)
+	if sourceID == "" {
+		return providerMedia{}, errors.New("黄果播放接口缺少剧集 ID")
+	}
+	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+	if origin == "" {
+		origin = strings.TrimRight(d.huangguoAIContentBaseURL(ctx), "/")
+	}
+	epNumber := aiEpisodeNumber(episode)
+	if epNumber <= 0 {
+		epNumber = 1
+	}
+	paths := []string{fmt.Sprintf("/api/videos/%s/episodes/%d/playback", url.PathEscape(sourceID), epNumber)}
+	if epNumber == 1 {
+		paths = append(paths, fmt.Sprintf("/api/videos/%s/playback", url.PathEscape(sourceID)))
+	}
+	var lastErr error
+	for _, endpointPath := range paths {
+		media, err := d.postHuangguoAIPlayback(ctx, origin+endpointPath, origin, pageURL, sourceID, epNumber)
+		if err == nil {
+			return media, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return providerMedia{}, ctx.Err()
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("黄果播放接口未返回有效播放地址")
+	}
+	return providerMedia{}, lastErr
+}
+
+func (d *Downloader) postHuangguoAIPlayback(ctx context.Context, endpoint, origin, referer, sourceID string, epNumber int) (providerMedia, error) {
+	retries := d.cfg.Retries
+	if retries <= 0 {
+		retries = 3
+	}
+	var lastErr error
+	for attempt := 1; attempt <= retries; attempt++ {
+		if attempt > 1 {
+			select {
+			case <-time.After(time.Duration(attempt) * time.Second):
+			case <-ctx.Done():
+				return providerMedia{}, ctx.Err()
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader("{}"))
+		if err != nil {
+			return providerMedia{}, err
+		}
+		req.Header.Set("User-Agent", userAgent)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if referer != "" {
+			req.Header.Set("Referer", referer)
+		}
+		resp, err := d.doCatalogRequestWithTimeout(req, providerTimeout)
+		if err != nil {
+			lastErr = err
+			var backoff *requestBackoff
+			if errors.As(err, &backoff) {
+				break
+			}
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		_ = resp.Body.Close()
+		if readErr != nil {
+			lastErr = readErr
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 || catalogResponseBlockReason(resp, body) != "" {
+			lastErr = d.catalogResponseError(req, resp, body)
+			if catalogResponseBlockReason(resp, body) != "" || resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != 408 {
+				break
+			}
+			continue
+		}
+		var envelope struct {
+			Status int             `json:"status"`
+			Code   int             `json:"code"`
+			Msg    string          `json:"msg"`
+			Data   json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(body, &envelope); err != nil {
+			lastErr = errors.New("黄果播放接口返回格式无效")
+			continue
+		}
+		if envelope.Status != 1 && envelope.Code != 200 {
+			lastErr = fmt.Errorf("黄果播放接口返回异常：%s", firstNonEmpty(envelope.Msg, "未返回播放地址"))
+			break
+		}
+		var payload struct {
+			ID        json.RawMessage `json:"id"`
+			Ep        json.RawMessage `json:"ep"`
+			Timestamp int64           `json:"timestamp"`
+			Streams   struct {
+				Main string `json:"main"`
+				Hevc string `json:"hevc"`
+			} `json:"streams"`
+			CDN struct {
+				M3u8Enabled  bool   `json:"m3u8Enabled"`
+				OtherEnabled bool   `json:"otherEnabled"`
+				AuthKey      string `json:"authKey"`
+				AuthValue    string `json:"authValue"`
+			} `json:"cdn"`
+		}
+		if err := json.Unmarshal(envelope.Data, &payload); err != nil {
+			lastErr = errors.New("黄果播放数据解析失败")
+			break
+		}
+		actualID := cleanID(strings.Trim(string(payload.ID), `"`))
+		if actualID != "" && actualID != sourceID {
+			lastErr = fmt.Errorf("黄果播放接口剧集不符：请求 %s，返回 %s", sourceID, actualID)
+			break
+		}
+		if actualEp := aiEpisodeNumber(strings.Trim(string(payload.Ep), `"`)); actualEp > 0 && actualEp != epNumber {
+			lastErr = fmt.Errorf("黄果播放接口分集不符：请求第%d集，返回第%d集", epNumber, actualEp)
+			break
+		}
+		mainURL := normalizeProviderMediaURL(referer, payload.Streams.Main)
+		hevcURL := normalizeProviderMediaURL(referer, payload.Streams.Hevc)
+		if mainURL == "" {
+			mainURL, hevcURL = hevcURL, ""
+		}
+		if !isProviderHTTPMediaURL(mainURL) {
+			lastErr = errors.New("黄果播放接口未返回有效媒体地址")
+			break
+		}
+		var credentials *providerMediaCredentials
+		authKey := strings.TrimSpace(payload.CDN.AuthKey)
+		authValue := strings.TrimSpace(payload.CDN.AuthValue)
+		var expires time.Time
+		if payload.Timestamp > time.Now().Unix() {
+			expires = time.Unix(payload.Timestamp, 0)
+		}
+		if validProviderMediaHeader(authKey, authValue) || !expires.IsZero() {
+			credentials = &providerMediaCredentials{referer: referer, expires: expires}
+			if validProviderMediaHeader(authKey, authValue) {
+				if payload.CDN.OtherEnabled {
+					credentials.headers = map[string]string{authKey: authValue}
+				} else if payload.CDN.M3u8Enabled || !payload.CDN.OtherEnabled {
+					credentials.playlistHeaders = map[string]string{authKey: authValue}
+				}
+			}
+		}
+		media := providerMedia{URL: mainURL, Referer: referer, credentials: credentials}
+		if isProviderHTTPMediaURL(hevcURL) && hevcURL != mainURL {
+			media.Variants = []providerMedia{{URL: hevcURL, Referer: referer, credentials: credentials}}
+		}
+		return media, nil
+	}
+	return providerMedia{}, lastErr
 }
 
 func parseHuangguoVideoEpisodes(rawHTML, pageURL string) []providerEpisode {

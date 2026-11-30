@@ -63,6 +63,11 @@ func parseHuangguoSortDetail(body, pageURL string, patch Drama) (Drama, error) {
 						break
 					}
 				}
+				if valueEmpty(patch.TotalEpisode) {
+					if count := huangguoAITrackingEpisodeTotal(data); count > 0 {
+						patch.TotalEpisode, patch.EpisodeCount = count, count
+					}
+				}
 			}
 		}
 		if data := parseHuangguoAIHistoryMap(body); data != nil {

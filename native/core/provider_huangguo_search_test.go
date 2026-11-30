@@ -122,3 +122,92 @@ func TestHuangguoNativeCatalogUsesOnlineSearch(t *testing.T) {
 		t.Fatalf("wrong native search result: %+v", page.Items[0])
 	}
 }
+
+func TestHuangguoSearchAcceptsArbitraryRotatedDataURLRoute(t *testing.T) {
+	entryURL := huangguoAIBaseURL
+	t.Cleanup(func() { huangguoAIBaseURL = entryURL })
+	huangguoAIBaseURL = "https://huangguoai.ai"
+	d := sourceFixtureDownloader(t, func(request *http.Request) (*http.Response, error) {
+		switch request.URL.Host {
+		case "huangguoai.ai":
+			return sourceFixtureResponse(request, http.StatusOK, `<a data-url="https://edge9.rotated-future.test"></a>`), nil
+		case "edge9.rotated-future.test":
+			if request.URL.Path != "/search/video/合成新剧/" {
+				t.Fatalf("unexpected rotated search path: %s", request.URL.String())
+			}
+			return sourceFixtureResponse(request, http.StatusOK, huangguoSearchFixture("合成新剧", "6233")), nil
+		default:
+			t.Fatalf("unexpected host: %s", request.URL.Host)
+		}
+		return nil, nil
+	})
+	items, more, err := d.searchHuangguoAI(context.Background(), "合成新剧", 1)
+	if err != nil || len(items) != 1 || !more || items[0].ID != "huangguoai:6233" {
+		t.Fatalf("rotated data-url route search failed: items=%+v more=%t err=%v", items, more, err)
+	}
+}
+
+func TestHuangguoAICatalogFallsBackToHTMLWhenCategoryAPIFails(t *testing.T) {
+	d := sourceFixtureDownloader(t, func(request *http.Request) (*http.Response, error) {
+		switch request.URL.Path {
+		case "/api/videos/category/ai-duanju":
+			return sourceFixtureResponse(request, http.StatusOK, `{"data":[],"status":0,"msg":"获取视频列表失败"}`), nil
+		case "/ai-duanju/2/":
+			body := `<div class="hg-search-suggest"><div class="hg-drama-card" data-track-id="999" data-track-title="干扰推荐"><a href="/video/999/">干扰推荐</a></div></div>
+<section class="hg-list-page"><div class="hg-card-grid">
+<div class="hg-drama-card" data-track-id="6233" data-track-title="合成第一季"><a href="/video/6233/">合成第一季</a></div>
+<div class="hg-drama-card" data-track-id="16394" data-track-title="合成第二季"><a href="/video/16394/">合成第二季</a></div>
+</div></section><link rel="next" href="/ai-duanju/3/">`
+			return sourceFixtureResponse(request, http.StatusOK, body), nil
+		default:
+			t.Fatalf("unexpected catalog path: %s", request.URL.String())
+		}
+		return nil, nil
+	})
+	d.huangguoAIRoutes = []string{"https://edge9.rotated-future.test"}
+	d.huangguoAIRouteChecked = true
+	items, more, err := d.fetchHuangguoAICatalogPage(context.Background(), 2, "ai-duanju")
+	if err != nil || !more || len(items) != 2 {
+		t.Fatalf("html fallback catalog failed: items=%+v more=%t err=%v", items, more, err)
+	}
+	if items[0].ID != "huangguoai:6233" || items[1].ID != "huangguoai:16394" {
+		t.Fatalf("wrong html fallback items: %+v", items)
+	}
+}
+
+func TestHuangguoAIPlaybackUsesDynamicEndpointAndCDNHeader(t *testing.T) {
+	var sawCDNHeader bool
+	d := sourceFixtureDownloader(t, func(request *http.Request) (*http.Response, error) {
+		switch {
+		case request.URL.Host == "edge9.rotated-future.test" && request.Method == http.MethodGet && request.URL.Path == "/video/6233/":
+			body := `<script id="videoInitialData" type="application/json">{"id":"6233","title":"合成短剧","ep":1,"videoSrc":"","epPlaySrcs":{},"tracking":{"total_episode":25},"trackingEpisodes":{"1":{"episode":1},"25":{"episode":25}}}</script>`
+			return sourceFixtureResponse(request, http.StatusOK, body), nil
+		case request.URL.Host == "edge9.rotated-future.test" && request.Method == http.MethodGet && request.URL.Path == "/video/6233/ep-25/":
+			body := `<script id="videoInitialData" type="application/json">{"id":"6233","title":"合成短剧","ep":25,"videoSrc":"","epPlaySrcs":{}}</script>`
+			return sourceFixtureResponse(request, http.StatusOK, body), nil
+		case request.URL.Host == "edge9.rotated-future.test" && request.Method == http.MethodPost && request.URL.Path == "/api/videos/6233/episodes/25/playback":
+			return sourceFixtureResponse(request, http.StatusOK, `{"status":1,"data":{"id":"6233","ep":25,"timestamp":4102444800,"streams":{"main":"https://cdn.example.test/6233/25.m3u8","hevc":"https://cdn.example.test/6233/25-hevc.m3u8"},"cdn":{"m3u8Enabled":true,"otherEnabled":false,"authKey":"x-cdn-auth","authValue":"fixture-cdn-token"}}}`), nil
+		case request.URL.Host == "cdn.example.test" && request.URL.Path == "/6233/25.m3u8":
+			if request.Header.Get("x-cdn-auth") == "fixture-cdn-token" {
+				sawCDNHeader = true
+			}
+			return sourceFixtureResponse(request, http.StatusOK, "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:5.0,\nseg0.ts\n#EXT-X-ENDLIST\n"), nil
+		default:
+			t.Fatalf("unexpected playback request: %s %s", request.Method, request.URL.String())
+		}
+		return nil, nil
+	})
+	d.huangguoAIRoutes = []string{"https://edge9.rotated-future.test"}
+	d.huangguoAIRouteChecked = true
+	drama, chapters, err := d.fetchHuangguoAIDetail(context.Background(), "6233")
+	if err != nil || len(chapters) != 25 || nativeText(drama.TotalEpisode) != "25" {
+		t.Fatalf("detail failed: drama=%+v chapters=%d err=%v", drama, len(chapters), err)
+	}
+	media, err := d.resolveProviderMedia(context.Background(), Task{DramaID: "huangguoai:6233", Chapter: chapters[24], Index: 25})
+	if err != nil || media.URL != "https://cdn.example.test/6233/25.m3u8" || !sawCDNHeader {
+		t.Fatalf("dynamic playback failed: media=%+v sawCDNHeader=%t err=%v", media, sawCDNHeader, err)
+	}
+	if len(media.Variants) != 1 || media.Variants[0].URL != "https://cdn.example.test/6233/25-hevc.m3u8" {
+		t.Fatalf("expected hevc fallback variant: %+v", media.Variants)
+	}
+}

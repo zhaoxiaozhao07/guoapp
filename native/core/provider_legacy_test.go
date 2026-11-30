@@ -216,3 +216,32 @@ func TestLegacyPublicProtocolValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyOnlineSearchUsesKeywordEndpoint(t *testing.T) {
+	var sawSearch bool
+	engine := sourceFixtureEngine(t, func(request *http.Request) (*http.Response, error) {
+		if request.URL.Path != "/api/app/playlet/keyword/search" {
+			t.Fatalf("unexpected legacy search path: %s", request.URL.String())
+		}
+		sawSearch = true
+		return legacyFixtureResponse(request, map[string]any{
+			"list": []Drama{
+				{ID: "legacy-1", Title: "合成旧版短剧", TotalEpisode: 9},
+				{ID: "legacy-2", Title: "合成旧版续集", TotalEpisode: 3},
+			},
+		}), nil
+	})
+	engine.downloader.cfg.APIBase = "https://legacy.example.test"
+	engine.downloader.cfg.Token = "fixture-session"
+	engine.downloader.cfg.InterfaceKey = fixtureLegacyProtocol.InterfaceKey
+	engine.downloader.cfg.ParamKey = fixtureLegacyProtocol.ParamKey
+	engine.downloader.cfg.ParamIV = fixtureLegacyProtocol.ParamIV
+	engine.downloader.cfg.PageSize = 2
+	page, err := engine.nativeCatalog(context.Background(), nativeInput{Source: sourceCloudFront, Query: "合成旧版", Page: 1})
+	if err != nil || !sawSearch || page.LocalSearch || !page.HasMore || len(page.Items) != 2 {
+		t.Fatalf("legacy online search failed: page=%+v sawSearch=%t err=%v", page, sawSearch, err)
+	}
+	if page.Items[0].ID != "cloudfront:legacy-1" || page.Items[0].Episodes != 9 {
+		t.Fatalf("wrong legacy search item: %+v", page.Items[0])
+	}
+}

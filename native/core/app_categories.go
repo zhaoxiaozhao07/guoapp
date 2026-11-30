@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -18,10 +19,9 @@ type nativeCategory struct {
 }
 
 var nativeAICategories = []nativeCategory{
+	{ID: "original", Name: "黄果原创"},
 	{ID: "ai-duanju", Name: "AI 短剧"},
 	{ID: "ai-manju", Name: "AI 漫剧"},
-	{ID: "ai-huanlian", Name: "AI 换脸"},
-	{ID: "ai-mogai", Name: "AI 魔改"},
 }
 
 func nativeCatalogKey(source, category string) string {
@@ -52,6 +52,7 @@ func validNativeCategory(source, category string) bool {
 				return true
 			}
 		}
+		return category == "ai-huanlian" || category == "ai-mogai"
 	case sourceHuangguoVideo:
 		id, err := strconv.Atoi(category)
 		return err == nil && id > 0
@@ -179,15 +180,21 @@ func parseHuangguoVideoCategories(body string) []nativeCategory {
 func (d *Downloader) fetchHuangguoAICatalogPage(ctx context.Context, page int, category string) ([]Drama, bool, error) {
 	categories := nativeAICategories
 	if category != "" {
+		matched := false
 		for _, entry := range categories {
 			if entry.ID == category {
 				categories = []nativeCategory{entry}
+				matched = true
 				break
 			}
+		}
+		if !matched {
+			categories = []nativeCategory{{ID: category, Name: firstNonEmpty(huangguoAITypeNames[category], category)}}
 		}
 	}
 	type categoryResult struct {
 		items []Drama
+		more  bool
 		err   error
 	}
 	results := make([]categoryResult, len(categories))
@@ -205,14 +212,8 @@ func (d *Downloader) fetchHuangguoAICatalogPage(ctx context.Context, page int, c
 				return
 			}
 			base := d.huangguoAIContentBaseURL(ctx)
-			address := fmt.Sprintf("%s/api/videos/category/%s?sort=hot&page=%d&size=24", base, url.PathEscape(entry.ID), page)
-			body, err := d.fetchProviderText(ctx, address, base+"/"+entry.ID+"/")
-			if err == nil {
-				results[index].items = parseHuangguoAIJSONCards([]byte(body), address, entry.Name)
-			}
-			if err != nil {
-				results[index].err = fmt.Errorf("%s: %w", entry.Name, err)
-			}
+			items, more, err := d.fetchHuangguoAICategoryItems(ctx, base, entry, page)
+			results[index] = categoryResult{items: items, more: more, err: err}
 		}(index, entry)
 	}
 	group.Wait()
@@ -221,10 +222,49 @@ func (d *Downloader) fetchHuangguoAICatalogPage(ctx context.Context, page int, c
 	more := false
 	for _, result := range results {
 		items = append(items, result.items...)
-		more = more || len(result.items) >= 24 || result.err != nil
+		more = more || result.more || result.err != nil
 		if result.err != nil {
 			failures = append(failures, result.err)
 		}
 	}
 	return items, more, errors.Join(failures...)
+}
+
+func (d *Downloader) fetchHuangguoAICategoryItems(ctx context.Context, base string, entry nativeCategory, page int) ([]Drama, bool, error) {
+	address := fmt.Sprintf("%s/api/videos/category/%s?sort=hot&page=%d&size=24", base, url.PathEscape(entry.ID), page)
+	body, apiErr := d.fetchProviderText(ctx, address, base+"/"+entry.ID+"/")
+	if apiErr == nil {
+		items := parseHuangguoAIJSONCards([]byte(body), address, entry.Name)
+		if len(items) > 0 || !huangguoAICategoryAPIError(body) {
+			return items, len(items) >= 24, nil
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, false, ctx.Err()
+	}
+	pageURL := fmt.Sprintf("%s/%s/", base, url.PathEscape(entry.ID))
+	if page > 1 {
+		pageURL = fmt.Sprintf("%s/%s/%d/", base, url.PathEscape(entry.ID), page)
+	}
+	pageBody, pageErr := d.fetchProviderText(ctx, pageURL, base+"/")
+	if pageErr != nil {
+		if apiErr != nil {
+			return nil, false, fmt.Errorf("%s: %w", entry.Name, apiErr)
+		}
+		return nil, false, fmt.Errorf("%s: %w", entry.Name, pageErr)
+	}
+	items := parseHuangguoAIDramaCards(huangguoAIListHTML(pageBody), pageURL, entry.Name)
+	nextLink := fmt.Sprintf("/%s/%d/", entry.ID, page+1)
+	more := strings.Contains(pageBody, `rel="next"`) || strings.Contains(pageBody, "rel='next'") || strings.Contains(pageBody, nextLink) || len(items) >= 20
+	return items, more, nil
+}
+
+func huangguoAICategoryAPIError(body string) bool {
+	var envelope struct {
+		Status *int `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(body), &envelope); err != nil {
+		return true
+	}
+	return envelope.Status != nil && *envelope.Status == 0
 }
