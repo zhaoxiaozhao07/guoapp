@@ -65,6 +65,10 @@ class PlayerScreen extends StatefulWidget {
   final LanIncomingPlayback? handoff;
   final String searchKeyword;
   @visibleForTesting
+  static Player Function()? debugPlayerFactory;
+  @visibleForTesting
+  static Widget Function(Widget controls)? debugVideoBuilder;
+  @visibleForTesting
   final Player Function()? playerFactory;
   @visibleForTesting
   final Widget Function(Widget controls)? videoBuilder;
@@ -213,9 +217,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  Player Function()? get _playerFactory =>
+      widget.playerFactory ?? PlayerScreen.debugPlayerFactory;
+  Widget Function(Widget controls)? get _videoBuilder =>
+      widget.videoBuilder ?? PlayerScreen.debugVideoBuilder;
+
   void _fallbackToTextureOutput() {
     if (_closed || _surfaceFailed || _surfaceOutput == false) return;
-    if (widget.videoBuilder != null) return;
+    if (_videoBuilder != null) return;
     _surfaceFailed = true;
     _surfaceOutput = false;
     _video = VideoController(
@@ -247,7 +256,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       ..setEnabled(_danmakuEnabled);
     widget.store.addListener(_accessChanged);
     _player =
-        widget.playerFactory?.call() ??
+        _playerFactory?.call() ??
         Player(
           configuration: PlayerConfiguration(
             bufferSize: 32 * 1024 * 1024,
@@ -256,8 +265,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                 : MPVLogLevel.error,
           ),
         );
-    _surfaceOutput = androidSurfaceViewSupported && widget.videoBuilder == null;
-    _video = widget.videoBuilder == null && !_surfaceOutput
+    _surfaceOutput = androidSurfaceViewSupported && _videoBuilder == null;
+    _video = _videoBuilder == null && !_surfaceOutput
         ? VideoController(
             _player,
             configuration: VideoControllerConfiguration(
@@ -1863,8 +1872,8 @@ class _PlayerScreenState extends State<PlayerScreen>
             key: _videoPaneKey,
             fit: StackFit.expand,
             children: [
-              if (widget.videoBuilder != null)
-                widget.videoBuilder!(layeredControls)
+              if (_videoBuilder != null)
+                _videoBuilder!(layeredControls)
               else if (_surfaceOutput) ...[
                 const ColoredBox(color: Colors.black),
                 _videoSurfaceHost(settled),

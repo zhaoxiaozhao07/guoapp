@@ -334,32 +334,31 @@ void main() {
     },
   );
 
-  testWidgets(
-    'catalog card waits on home then opens player without launch page',
-    (tester) async {
-      viewport(tester, const Size(390, 844));
-      final store = await create();
-      final repository = LibraryFeatureRepository()
-        ..pendingDetail = Completer<DramaDetail>();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: HomeScreen(repository: repository, store: store),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey(first.id)));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(find.text('正在进入播放'), findsNothing);
-      expect(find.text('立即播放'), findsNothing);
-      expect(find.text('合成一号'), findsOneWidget);
-      expect(repository.detailRequests, [first.id]);
-      repository.pendingDetail!.complete(
-        LibraryFeatureRepository.makeDetail(first, 2),
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+  testWidgets('catalog card opens playback launch screen instead of details', (
+    tester,
+  ) async {
+    viewport(tester, const Size(390, 844));
+    final store = await create();
+    final repository = LibraryFeatureRepository()
+      ..pendingDetail = Completer<DramaDetail>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(repository: repository, store: store),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey(first.id)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('正在进入播放'), findsOneWidget);
+    expect(find.text('立即播放'), findsNothing);
+    expect(find.text('合成一号'), findsWidgets);
+    expect(repository.detailRequests, [first.id]);
+    repository.pendingDetail!.complete(
+      LibraryFeatureRepository.makeDetail(first, 2),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   for (final size in [const Size(360, 640), const Size(1100, 720)]) {
     testWidgets('new library controls fit $size with large text', (

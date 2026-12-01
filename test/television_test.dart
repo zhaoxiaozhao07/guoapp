@@ -1,15 +1,19 @@
 import 'package:duanju_app/app_layout.dart';
+import 'package:duanju_app/detail_screen.dart';
 import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/main.dart';
 import 'package:duanju_app/models.dart';
+import 'package:duanju_app/player_screen.dart';
 import 'package:duanju_app/remote_widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fixtures.dart';
+import 'player_fixtures.dart';
 import 'remote_test_helpers.dart';
 
 class TelevisionRepository extends FixtureRepository {
@@ -112,6 +116,13 @@ void main() {
       'TV sources, details, VIP confirmation and back retain remote focus at $dimensions',
       (tester) async {
         size(tester, dimensions);
+        PlayerScreen.debugPlayerFactory = () =>
+            Player(platformPlayer: ScriptedPlayer());
+        PlayerScreen.debugVideoBuilder = (controls) => controls;
+        addTearDown(() {
+          PlayerScreen.debugPlayerFactory = null;
+          PlayerScreen.debugVideoBuilder = null;
+        });
         final store = await makeStore();
         final repository = TelevisionRepository();
         await tester.pumpWidget(
@@ -128,6 +139,7 @@ void main() {
           await press(tester, LogicalKeyboardKey.select);
           await press(tester, LogicalKeyboardKey.arrowDown);
           await press(tester, LogicalKeyboardKey.arrowDown);
+          await press(tester, LogicalKeyboardKey.arrowDown);
           await press(tester, LogicalKeyboardKey.select);
         }
         expect(
@@ -138,19 +150,33 @@ void main() {
         await tester.pumpAndSettle();
         await press(tester, LogicalKeyboardKey.select);
         expect(repository.detailCalls, 1);
-        expect(find.byKey(const ValueKey('start-play')), findsOneWidget);
-        focusRemote(tester, find.byKey(const ValueKey('episode-1')));
-        await tester.pumpAndSettle();
-        await press(tester, LogicalKeyboardKey.select);
-        expect(find.text('这是一集 VIP 内容'), findsOneWidget);
         await press(tester, LogicalKeyboardKey.goBack);
-        expect(find.text('这是一集 VIP 内容'), findsNothing);
-        expect(FocusManager.instance.primaryFocus?.debugLabel, 'remote-1');
-        await press(tester, LogicalKeyboardKey.escape);
         expect(
           FocusManager.instance.primaryFocus?.debugLabel,
           'remote-${FixtureRepository.free.id}',
         );
+        await tester.pumpWidget(
+          televisionHost(
+            child: DetailScreen(
+              drama: FixtureRepository.free,
+              repository: repository,
+              store: store,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('start-play')), findsOneWidget);
+        focusRemote(tester, find.byKey(const ValueKey('episode-1')));
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('这是一集 VIP 内容'), findsNothing);
+        expect(find.byType(PlayerScreen), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
         expect(tester.takeException(), isNull);
       },
     );

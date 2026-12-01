@@ -12,7 +12,7 @@ import (
 
 func TestNativeBuildAuthorization(t *testing.T) {
 	for _, source := range []string{sourceHongguo, sourceHuangdou, sourceHuangguoVideo, sourceHuangguoAI, sourceCloudFront, sourceDSD, "unknown"} {
-		allowed := source == sourceHongguo || buildAllSources == "true" && (source == sourceHuangdou || source == sourceHuangguoAI)
+		allowed := source == sourceHongguo || buildAllSources == "true" && (source == sourceHuangdou || source == sourceHuangguoAI || source == sourceDSD)
 		for _, action := range []string{"catalog", "cached", "sourceStatus", "sourceJob", "cancelSourceJob", "detail", "cover", "resolve", "enqueueDownloads", "localPlayback"} {
 			input := nativeInput{Action: action, Source: source, Drama: nativeDrama{ID: source + ":123", Source: source}}
 			err := nativeAuthorizeInput(input)
@@ -61,7 +61,7 @@ func TestNativeBuildPreservesForeignDownloadRecordsAndRestrictsScheduling(t *tes
 	jobs, err := reopened.snapshot()
 	expected := 1
 	if buildAllSources == "true" {
-		expected = 3
+		expected = 4
 	}
 	if err != nil || len(jobs) != expected {
 		t.Fatalf("wrong visible downloads: %v, %v", jobs, err)
@@ -130,7 +130,7 @@ func TestNativeBuildPreservesForeignDownloadRecordsAndRestrictsScheduling(t *tes
 		}
 	}
 	if buildAllSources == "true" {
-		for _, frozen := range []string{sourceHuangguoVideo, sourceCloudFront, sourceDSD} {
+		for _, frozen := range []string{sourceHuangguoVideo, sourceCloudFront} {
 			if job := reopened.jobs[nativeDownloadID(frozen+":123", 1)]; job == nil {
 				t.Fatalf("frozen %s download was lost during bulk operations", frozen)
 			}

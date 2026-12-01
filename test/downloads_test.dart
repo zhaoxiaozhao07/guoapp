@@ -6,6 +6,7 @@ import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/models.dart';
 import 'package:duanju_app/playback_loader.dart';
 import 'package:duanju_app/player_screen.dart';
+import 'package:duanju_app/remote_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -284,6 +285,13 @@ void main() {
   ) async {
     if (!SourceSite.isAvailable(SourceSite.dsd.id)) return;
     size(tester, const Size(390, 844));
+    PlayerScreen.debugPlayerFactory = () =>
+        Player(platformPlayer: ScriptedPlayer());
+    PlayerScreen.debugVideoBuilder = (controls) => controls;
+    addTearDown(() {
+      PlayerScreen.debugPlayerFactory = null;
+      PlayerScreen.debugVideoBuilder = null;
+    });
     final repository = DownloadRepository();
     final store = await makeStore();
     final drama = const Drama(
@@ -302,10 +310,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('展开'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('episode-1')));
     await tester.pump();
+    await tester.pump();
     expect(find.text('这是一集 VIP 内容'), findsNothing);
-    expect(find.text('正在准备播放'), findsOneWidget);
+    expect(find.byType(PlayerScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tick(tester);
     expect(tester.takeException(), isNull);
   });
 
@@ -325,23 +338,45 @@ void main() {
       ),
     );
     await tick(tester);
-    await tester.tap(find.byKey(const ValueKey('pause-1')));
+    await tester.tap(find.text('测试短剧'));
+    await tick(tester);
+    final task1Menu = find.descendant(
+      of: find.byKey(const ValueKey('download-task-1')),
+      matching: find.byTooltip('分集操作'),
+    );
+    await tester.tap(task1Menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('暂停'));
     await tick(tester);
     expect(repository.commands, ['pause:1']);
-    await tester.tap(find.byKey(const ValueKey('resume-1')));
+    await tester.tap(task1Menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续 / 重试'));
     await tick(tester);
     expect(repository.commands.last, 'resume:1');
-    await tester.tap(find.text('已下载').first);
+    await tester.tap(find.byTooltip('筛选下载合集'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, '已下载'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用'));
     await tick(tester);
     expect(find.byKey(const ValueKey('download-task-1')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('remove-2')));
+    final task2Menu = find.descendant(
+      of: find.byKey(const ValueKey('download-task-2')),
+      matching: find.byTooltip('分集操作'),
+    );
+    await tester.tap(task2Menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除视频'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('保留'));
     await tester.pumpAndSettle();
     expect(repository.commands, isNot(contains('remove:2')));
-    await tester.tap(find.byKey(const ValueKey('remove-2')));
+    await tester.tap(task2Menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.text('删除视频'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认删除'));
     await tester.pumpAndSettle();
     expect(repository.commands.last, 'remove:2');
     expect(find.text('暂无符合条件的任务'), findsOneWidget);
@@ -384,7 +419,9 @@ void main() {
         ),
       );
       await tick(tester);
-      await tester.tap(find.byKey(const ValueKey('local-play-3')));
+      await tester.tap(find.text('测试短剧'));
+      await tick(tester);
+      await tester.tap(find.byKey(const ValueKey('download-task-3')));
       await tester.pumpAndSettle();
       expect(find.text('offline player'), findsOneWidget);
       expect(repository.detailCalls, 0);
@@ -494,15 +531,23 @@ void main() {
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
-      focusRemote(tester, find.byKey(const ValueKey('download-task-1')));
+      focusRemote(
+        tester,
+        find.ancestor(
+          of: find.text('测试短剧'),
+          matching: find.byType(RemoteListTile),
+        ),
+      );
       await tester.pumpAndSettle();
-      for (var i = 0; i < 12; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 14; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
       }
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
-      expect(find.text('测试短剧 · 第 13 集').last, findsOneWidget);
+      expect(find.text('第 13 集').last, findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tick(tester);
       expect(repository.commands.last, 'resume:13');
