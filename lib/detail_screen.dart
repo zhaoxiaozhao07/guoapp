@@ -1,4 +1,5 @@
 import 'player_route.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -229,9 +230,8 @@ class _DetailScreenState extends State<DetailScreen> {
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
   }
@@ -246,11 +246,14 @@ class _DetailScreenState extends State<DetailScreen> {
       return;
     }
     if (detail.episodes[index].vip) {
+      final label = detail.episodes[index].priceLabel;
       final accepted = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('这是一集 VIP 内容'),
-          content: const Text('站源可能只提供试看或限制播放。'),
+          title: Text(label.isEmpty ? '这是一集 VIP 内容' : '这是一集付费内容（$label）'),
+          content: Text(
+            label.isEmpty ? '站源可能只提供试看或限制播放。' : '站源通常只提供试看；请在站源内解锁后重试。',
+          ),
           actions: [
             TextButton(
               autofocus: AppLayout.isTelevision(context),
@@ -449,9 +452,8 @@ class _DetailScreenState extends State<DetailScreen> {
                                     ),
                                     mainAxisExtent: math.max(
                                       54,
-                                      MediaQuery.textScalerOf(
-                                            context,
-                                          ).scale(20) +
+                                      MediaQuery.textScalerOf(context)
+                                              .scale(20) +
                                           30,
                                     ),
                                     crossAxisSpacing: 10,
@@ -466,6 +468,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                   key: ValueKey('episode-${episode.number}'),
                                   number: episode.number,
                                   vip: episode.vip,
+                                  price: episode.price,
                                   current: episode.number == watched?.episode,
                                   onPressed: () => _play(start + index),
                                 );
@@ -585,9 +588,8 @@ class _DetailScreenState extends State<DetailScreen> {
                     '选集 · ${episodes.length} 集$current',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
                 Text(expanded ? '收起' : '展开'),
@@ -674,9 +676,8 @@ class _DetailScreenState extends State<DetailScreen> {
                 children: [
                   Text(
                     drama.title,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 10),
                   Text(
@@ -694,15 +695,11 @@ class _DetailScreenState extends State<DetailScreen> {
                         style: TextStyle(color: colors.onSurfaceVariant),
                       ),
                     ),
-                  if (drama.source == 'huangdou')
+                  if (sourcePaywallText(drama).isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
-                        drama.vipStatus == null
-                            ? 'VIP 状态待补齐'
-                            : drama.vip
-                            ? 'VIP 内容'
-                            : '免费内容',
+                        sourcePaywallText(drama),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),

@@ -157,6 +157,18 @@ func mergeNativeDrama(previous, fresh nativeDrama) nativeDrama {
 	if fresh.VIP == nil {
 		fresh.VIP = previous.VIP
 	}
+	if fresh.PayType == "" {
+		fresh.PayType = previous.PayType
+	}
+	if fresh.EpisodePrice == 0 {
+		fresh.EpisodePrice = previous.EpisodePrice
+	}
+	if fresh.FreeEpisodes == 0 {
+		fresh.FreeEpisodes = previous.FreeEpisodes
+	}
+	if fresh.VIPWatchable == nil {
+		fresh.VIPWatchable = previous.VIPWatchable
+	}
 	if fresh.Heat == "" {
 		fresh.Heat = previous.Heat
 	}

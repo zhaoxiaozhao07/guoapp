@@ -49,6 +49,10 @@ type Drama struct {
 	Views             string             `json:"views,omitempty"`
 	Heat              string             `json:"heat,omitempty"`
 	OnlineDate        string             `json:"onlineDate,omitempty"`
+	PayType           string             `json:"payType,omitempty"`
+	EpisodePrice      int                `json:"episodePrice,omitempty"`
+	FreeEpisodes      int                `json:"freeEpisodes,omitempty"`
+	VIPWatchable      *bool              `json:"vipWatchable,omitempty"`
 	Tags              []string           `json:"tags,omitempty"`
 	ReleaseStatus     string             `json:"releaseStatus,omitempty"`
 	SortMetadata      *sortMetadataState `json:"sortMetadata,omitempty"`
@@ -66,6 +70,9 @@ func (d Drama) DisplayTitle() string {
 
 type Chapter struct {
 	VIP            bool            `json:"vip,omitempty"`
+	Price          int             `json:"price,omitempty"`
+	PayType        string          `json:"payType,omitempty"`
+	Bought         bool            `json:"bought,omitempty"`
 	ID             string          `json:"id"`
 	Source         string          `json:"source,omitempty"`
 	Title          string          `json:"title"`

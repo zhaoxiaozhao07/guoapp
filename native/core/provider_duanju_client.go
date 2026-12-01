@@ -65,26 +65,56 @@ func (d *Downloader) duanjuDo(ctx context.Context, request duanjuRequest) ([]byt
 		}
 		httpRequest.Header.Set(key, value)
 	}
+	if cookie := d.challengeCookieHeader(httpRequest.URL.Hostname()); cookie != "" {
+		httpRequest.Header.Set("Cookie", cookie)
+	}
 	timeout := request.Timeout
 	if timeout <= 0 {
 		timeout = providerTimeout
 	}
-	response, err := d.doCatalogRequestWithTimeout(httpRequest, timeout)
+	challengeTried := false
+	for attempt := 1; attempt <= 2; attempt++ {
+		payload, status, err := d.duanjuOnce(httpRequest, timeout)
+		if err != nil {
+			return nil, err
+		}
+		if !challengeTried {
+			if grant, solved, challengeErr := d.solveProviderChallenge(ctx, address, payload); solved || challengeErr != nil {
+				challengeTried = true
+				if challengeErr != nil {
+					return nil, challengeErr
+				}
+				httpRequest.Header.Set("Cookie", grant)
+				if len(body) > 0 {
+					clone := httpRequest.Clone(ctx)
+					clone.Body = io.NopCloser(bytes.NewReader(body))
+					httpRequest = clone
+				}
+				continue
+			}
+		}
+		if status < 200 || status >= 300 {
+			return nil, &requestBackoff{status: status, host: duanjuHostOf(address), until: time.Now().Add(time.Minute)}
+		}
+		return payload, nil
+	}
+	return nil, errors.New("站源请求失败")
+}
+
+func (d *Downloader) duanjuOnce(request *http.Request, timeout time.Duration) ([]byte, int, error) {
+	response, err := d.doCatalogRequestWithTimeout(request, timeout)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer response.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(response.Body, duanjuMaxBodyBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(payload) > duanjuMaxBodyBytes {
-		return nil, errors.New("站源返回内容过大")
+		return nil, 0, errors.New("站源返回内容过大")
 	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, &requestBackoff{status: response.StatusCode, host: duanjuHostOf(address), until: time.Now().Add(time.Minute)}
-	}
-	return payload, nil
+	return payload, response.StatusCode, nil
 }
 
 func duanjuHostOf(address string) string {

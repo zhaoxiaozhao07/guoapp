@@ -559,6 +559,9 @@ func (d *Downloader) resolveDSDMedia(ctx context.Context, task Task) (providerMe
 		address = dsdMediaFromPagePath(cover, pageURL)
 	}
 	if address == "" {
+		if box := providerHTMLFirstClass(document, "video-box"); box != nil && providerHTMLFirstClass(box, "noVip", "openVip") != nil {
+			return providerMedia{}, errors.New("帝果该集为 VIP 会员专享，源站未向当前请求返回播放地址")
+		}
 		return providerMedia{}, errors.New("帝果未提供播放地址，请重试或确认站源权限")
 	}
 	signed, signedByVplayer, err := d.signDSDMedia(ctx, address, pageURL, site)

@@ -30,6 +30,24 @@ var maccmsEpisodeLink = regexp.MustCompile(`(?i)/(?:vod/)?play/|/vodplay/|/drama
 
 var maccmsDetailLink = regexp.MustCompile(`(?i)/(?:index\.php/vod/)?(?:detail|vod|show|view|movie|drama|zywview|xzyxvd)/`)
 
+var maccmsSequenceLink = regexp.MustCompile(`^/?[0-9]{1,18}/[0-9]{1,5}/[0-9]{1,18}/?$`)
+
+func maccmsSequenceReference(raw string) (string, int, bool) {
+	path := raw
+	if parsed, err := url.Parse(raw); err == nil {
+		path = parsed.Path
+	}
+	if !maccmsSequenceLink.MatchString(path) {
+		return "", 0, false
+	}
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	number, err := strconv.Atoi(parts[1])
+	if err != nil || number < 1 || number > 10000 {
+		return "", 0, false
+	}
+	return parts[0], number, true
+}
+
 func maccmsEpisodeNodes(document *html.Node) []*html.Node {
 	var nodes []*html.Node
 	collect := func(match func(*html.Node) bool) {
@@ -50,7 +68,15 @@ func maccmsEpisodeNodes(document *html.Node) []*html.Node {
 	}
 	if len(nodes) == 0 {
 		nodes = providerHTMLNodes(document, func(node *html.Node) bool {
-			return node.Data == "a" && maccmsEpisodeLink.MatchString(providerHTMLAttr(node, "href"))
+			if node.Data != "a" {
+				return false
+			}
+			href := providerHTMLAttr(node, "href")
+			if maccmsEpisodeLink.MatchString(href) {
+				return true
+			}
+			_, _, sequence := maccmsSequenceReference(href)
+			return sequence
 		})
 	}
 	return nodes
@@ -59,6 +85,7 @@ func maccmsEpisodeNodes(document *html.Node) []*html.Node {
 func maccmsEpisodesFromDocument(document *html.Node) []providerEpisode {
 	var episodes []providerEpisode
 	seen := map[string]bool{}
+	seenSequence := map[int]bool{}
 	for index, anchor := range maccmsEpisodeNodes(document) {
 		link := strings.TrimSpace(providerHTMLAttr(anchor, "href"))
 		title := providerHTMLText(anchor)
@@ -66,6 +93,19 @@ func maccmsEpisodesFromDocument(document *html.Node) []providerEpisode {
 			continue
 		}
 		if strings.Contains(title, "APP") || strings.Contains(title, "下载") {
+			continue
+		}
+		if _, number, sequence := maccmsSequenceReference(link); sequence {
+			if seenSequence[number] {
+				continue
+			}
+			seenSequence[number] = true
+			episodes = append(episodes, providerEpisode{
+				Key:   strconv.Itoa(number),
+				Title: firstNonEmpty(strings.TrimSpace(title), fmt.Sprintf("第%d集", number)),
+				URL:   link,
+				Index: number,
+			})
 			continue
 		}
 		key := link

@@ -378,6 +378,8 @@ func (d *Downloader) fetchProviderText(ctx context.Context, rawURL, referer stri
 		if len(candidates) > 1 {
 			attempts = 1
 		}
+		challengeCookie := ""
+		challengeTried := false
 		for attempt := 1; attempt <= attempts; attempt++ {
 			tried++
 			if attempt > 1 {
@@ -408,6 +410,10 @@ func (d *Downloader) fetchProviderText(ctx context.Context, rawURL, referer stri
 			if noCache, _ := ctx.Value(providerTextNoCacheKey{}).(bool); noCache {
 				req.Header.Set("Cache-Control", "no-cache")
 			}
+			cookie := firstNonEmpty(challengeCookie, d.challengeCookieHeader(req.URL.Hostname()))
+			if cookie != "" {
+				req.Header.Set("Cookie", cookie)
+			}
 			resp, err := d.doCatalogRequestWithTimeout(req, timeout)
 			if err != nil {
 				lastErr = err
@@ -430,6 +436,16 @@ func (d *Downloader) fetchProviderText(ctx context.Context, rawURL, referer stri
 			if len(body) > providerMaxBodyBytes {
 				lastErr = fmt.Errorf("response exceeds %d bytes", providerMaxBodyBytes)
 				continue
+			}
+			if !challengeTried {
+				grant, solved, challengeErr := d.solveProviderChallenge(ctx, candidate, body)
+				if solved || challengeErr != nil {
+					challengeTried = true
+					challengeCookie = grant
+					lastErr = challengeErr
+					attempts++
+					continue
+				}
 			}
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 || catalogResponseBlockReason(resp, body) != "" {
 				lastErr = d.catalogResponseError(req, resp, body)

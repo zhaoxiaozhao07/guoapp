@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'search_input.dart';
 import 'app_layout.dart';
+
 import 'package:flutter/services.dart';
 
 /// 遥控区域之间的方向越界出口：没有接管者时保持默认焦点遍历行为。
@@ -541,9 +542,7 @@ class RemoteRowState extends State<RemoteRow> {
           for (var index = 0; index < widget.itemKeys.length; index++)
             Padding(
               padding: EdgeInsets.only(
-                right: index == widget.itemKeys.length - 1
-                    ? 0
-                    : widget.spacing,
+                right: index == widget.itemKeys.length - 1 ? 0 : widget.spacing,
               ),
               child: widget.itemBuilder(
                 context,
@@ -846,6 +845,7 @@ class RemoteEpisodeButton extends StatelessWidget {
     required this.number,
     required this.onPressed,
     this.vip = false,
+    this.price = 0,
     this.current = false,
     this.compact = false,
     this.focusNode,
@@ -853,6 +853,7 @@ class RemoteEpisodeButton extends StatelessWidget {
   });
   final int number;
   final bool vip;
+  final int price;
   final bool current;
   final bool compact;
   final VoidCallback onPressed;
@@ -869,7 +870,7 @@ class RemoteEpisodeButton extends StatelessWidget {
     borderWidth: compact ? 1.2 : 2,
     outlined: true,
     onPressed: onPressed,
-    label: '第 $number 集${vip ? '，VIP 试看' : ''}',
+    label: '第 $number 集${vip ? (price > 0 ? '，需 $price 金币' : '，VIP 专享') : ''}',
     child: Center(
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -888,7 +889,9 @@ class RemoteEpisodeButton extends StatelessWidget {
           if (vip) ...[
             SizedBox(width: compact ? 2 : 4),
             Icon(
-              Icons.workspace_premium_rounded,
+              price > 0
+                  ? Icons.monetization_on_outlined
+                  : Icons.workspace_premium_rounded,
               color: Theme.of(context).colorScheme.tertiary,
               size: compact ? 15 : 18,
             ),
@@ -919,7 +922,9 @@ class TelevisionActionDialog extends StatelessWidget {
           maxHeight: MediaQuery.sizeOf(context).height * .6,
         ),
         child: RemoteList(
-          itemKeys: [for (var index = 0; index <= options.length; index++) '$index'],
+          itemKeys: [
+            for (var index = 0; index <= options.length; index++) '$index',
+          ],
           itemExtent: RemoteListTile.extent,
           padding: EdgeInsets.zero,
           autofocus: true,

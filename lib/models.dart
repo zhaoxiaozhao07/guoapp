@@ -112,7 +112,12 @@ class Drama {
     this.onlineDate = '',
     this.tags = const [],
     this.releaseStatus = '',
-  }) : vipStatus = vip;
+    this.payType = '',
+    this.episodePrice = 0,
+    this.freeEpisodes = 0,
+    bool? vipWatchable,
+  }) : vipStatus = vip,
+       vipWatchableStatus = vipWatchable;
   final String id;
   final String source;
   final String sourceId;
@@ -128,6 +133,17 @@ class Drama {
   final String onlineDate;
   final List<String> tags;
   final String releaseStatus;
+  final String payType;
+  final int episodePrice;
+  final int freeEpisodes;
+  final bool? vipWatchableStatus;
+  String get paywallLabel => switch (payType) {
+    'vip' => 'VIP 专享',
+    'money' when episodePrice > 0 => '$episodePrice 金币/集',
+    'money' => '付费解锁',
+    _ => episodePrice > 0 ? '$episodePrice 金币/集' : '',
+  };
+  bool get paywallRequired => payType.isNotEmpty || episodePrice > 0;
   String get releaseLabel => switch (releaseStatus) {
     'finished' || 'completed' => '已完结',
     'ongoing' => '连载中',
@@ -155,6 +171,14 @@ class Drama {
     onlineDate: json['onlineDate'] as String? ?? '',
     tags: (json['tags'] as List? ?? const []).whereType<String>().toList(),
     releaseStatus: json['releaseStatus'] as String? ?? '',
+    payType: json['payType'] as String? ?? '',
+    episodePrice: intValue(json['episodePrice']),
+    freeEpisodes: intValue(json['freeEpisodes']),
+    vipWatchable: json['vipWatchable'] == true
+        ? true
+        : json['vipWatchable'] == false
+        ? false
+        : null,
   );
   Map<String, dynamic> toJson() => {
     'metadataSchema': 1,
@@ -172,6 +196,10 @@ class Drama {
     'onlineDate': onlineDate,
     'tags': tags,
     'releaseStatus': releaseStatus,
+    'payType': payType,
+    'episodePrice': episodePrice,
+    'freeEpisodes': freeEpisodes,
+    'vipWatchable': vipWatchableStatus,
   };
 
   Drama merge(Drama fresh) {
@@ -207,6 +235,10 @@ class Drama {
       views: fresh.views.isEmpty ? views : fresh.views,
       onlineDate: fresh.onlineDate.isEmpty ? onlineDate : fresh.onlineDate,
       tags: fresh.tags.isEmpty ? tags : fresh.tags,
+      payType: fresh.payType.isEmpty ? payType : fresh.payType,
+      episodePrice: fresh.episodePrice > 0 ? fresh.episodePrice : episodePrice,
+      freeEpisodes: fresh.freeEpisodes > 0 ? fresh.freeEpisodes : freeEpisodes,
+      vipWatchable: fresh.vipWatchableStatus ?? vipWatchableStatus,
       releaseStatus:
           fresh.releaseStatus.isEmpty || fresh.releaseStatus == 'unknown'
           ? releaseStatus
@@ -222,12 +254,25 @@ class Episode {
       number = intValue(raw['currentEpisode']) > 0
           ? intValue(raw['currentEpisode'])
           : fallback,
-      vip = raw['vip'] == true;
+      vip = raw['vip'] == true,
+      price = intValue(raw['price']),
+      payType = raw['payType'] as String? ?? '',
+      bought = raw['bought'] == true;
   final Map<String, dynamic> raw;
   final String id;
   final String title;
   final int number;
   final bool vip;
+  final int price;
+  final String payType;
+  final bool bought;
+  String get priceLabel => bought || !vip
+      ? ''
+      : payType == 'vip'
+      ? 'VIP'
+      : price > 0
+      ? '$price 金币'
+      : '付费';
 }
 
 class DramaDetail {
@@ -422,5 +467,20 @@ List<Map<String, dynamic>> readJsonList(String? value) {
         .toList();
   } catch (_) {
     return [];
+  }
+}
+
+String sourcePaywallText(Drama drama) {
+  final label = drama.paywallLabel;
+  switch (drama.source) {
+    case 'huangdou':
+      if (drama.vipWatchableStatus == false && label.isNotEmpty) {
+        return '$label · 需站内单独购买';
+      }
+      if (label.isNotEmpty) return label;
+      if (drama.vipStatus == null) return 'VIP 状态待补齐';
+      return drama.vip ? 'VIP 内容' : '免费内容';
+    default:
+      return label;
   }
 }

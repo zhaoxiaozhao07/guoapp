@@ -60,6 +60,9 @@ type Downloader struct {
 	yeguo                  *yeguoAPIClient
 	dsdCatalog             dsdCatalogState
 	diagnostics            *diagnosticLog
+	challengeGrants        map[string]providerChallengeGrant
+	challengeFPs           map[string]providerChallengeGrant
+	challengeHTTP          *http.Client
 	apiMu                  sync.Mutex
 	apiBase                string
 	apiFailures            map[string]time.Time
@@ -85,6 +88,10 @@ type nativeDrama struct {
 	Heat           string   `json:"heat,omitempty"`
 	Views          string   `json:"views,omitempty"`
 	OnlineDate     string   `json:"onlineDate,omitempty"`
+	PayType        string   `json:"payType,omitempty"`
+	EpisodePrice   int      `json:"episodePrice,omitempty"`
+	FreeEpisodes   int      `json:"freeEpisodes,omitempty"`
+	VIPWatchable   *bool    `json:"vipWatchable,omitempty"`
 	Tags           []string `json:"tags,omitempty"`
 	ReleaseStatus  string   `json:"releaseStatus,omitempty"`
 }
@@ -229,7 +236,9 @@ func nativeNormalize(drama Drama) nativeDrama {
 		Description: firstNonEmpty(drama.Desc, drama.Intro), Cover: cover, Episodes: episodes,
 		Category: nativeDramaCategory(drama), VIP: drama.VIP,
 		Heat: drama.Heat, Views: drama.Views, OnlineDate: providerReleaseDate(drama.OnlineDate),
-		Tags: append([]string(nil), drama.Tags...), ReleaseStatus: drama.ReleaseStatus}
+		PayType: drama.PayType, EpisodePrice: drama.EpisodePrice, FreeEpisodes: drama.FreeEpisodes,
+		VIPWatchable: drama.VIPWatchable,
+		Tags:         append([]string(nil), drama.Tags...), ReleaseStatus: drama.ReleaseStatus}
 }
 
 func nativeDramaCategory(drama Drama) string {

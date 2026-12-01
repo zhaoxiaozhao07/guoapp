@@ -302,6 +302,7 @@ class _EpisodeBrowserState extends State<EpisodeBrowser> {
                     key: ValueKey('${widget.keyPrefix}-${episode.number}'),
                     number: episode.number,
                     vip: episode.vip,
+                    price: episode.price,
                     compact: widget.compact,
                     current:
                         widget.selectedNumbers?.contains(episode.number) ??
@@ -420,6 +421,7 @@ class _EpisodeBrowserState extends State<EpisodeBrowser> {
                   key: ValueKey('${widget.keyPrefix}-${episode.number}'),
                   number: episode.number,
                   vip: episode.vip,
+                  price: episode.price,
                   compact: true,
                   current:
                       widget.selectedNumbers?.contains(episode.number) ??
