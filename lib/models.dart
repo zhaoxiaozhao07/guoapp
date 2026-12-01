@@ -9,11 +9,7 @@ class SourceSite {
   final String description;
   bool get onlineSearch => id == 'hongguo' || pagedSearch;
   bool get pagedSearch =>
-      id == 'huangguoai' ||
-      id == 'cloudfront' ||
-      id == 'huangju' ||
-      id == 'yeguo' ||
-      duanjuPaged;
+      id == 'huangguoai' || id == 'huangju' || id == 'yeguo' || duanjuPaged;
   bool get duanjuPaged =>
       const {'yaguo', 'huaguo', 'wangguo', 'piguo', 'wuguo'}.contains(id);
   bool get searchSuggestions => id == 'hongguo';
@@ -46,9 +42,7 @@ class SourceSite {
     SourceSite('huangdou', '黄豆', '精选短剧'),
     SourceSite('huangju', '剧果', '热门 · 最新 · 分类短剧'),
     SourceSite('yeguo', '野果', '分类短剧 · 在线搜索'),
-    SourceSite('huangguo-video', '黄果视频', '视频剧集'),
     SourceSite('huangguoai', '黄果 AI', 'AI 短剧'),
-    SourceSite('cloudfront', '黄果旧版', '旧 API 剧库'),
     ...duanjuValues,
   ];
   static const allValues = [

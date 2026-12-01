@@ -197,7 +197,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       child: Text('当前用户没有可用站源'),
                     ),
                   for (final group in SourceGroup.fromSources(sources))
-                    if (group.id == 'huangguo')
+                    if (group.id == 'huangguo' && group.sources.length > 1)
                       Card(
                         clipBehavior: Clip.antiAlias,
                         child: ExpansionTile(

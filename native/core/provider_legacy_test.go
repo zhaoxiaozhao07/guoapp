@@ -237,11 +237,18 @@ func TestLegacyOnlineSearchUsesKeywordEndpoint(t *testing.T) {
 	engine.downloader.cfg.ParamKey = fixtureLegacyProtocol.ParamKey
 	engine.downloader.cfg.ParamIV = fixtureLegacyProtocol.ParamIV
 	engine.downloader.cfg.PageSize = 2
-	page, err := engine.nativeCatalog(context.Background(), nativeInput{Source: sourceCloudFront, Query: "合成旧版", Page: 1})
-	if err != nil || !sawSearch || page.LocalSearch || !page.HasMore || len(page.Items) != 2 {
-		t.Fatalf("legacy online search failed: page=%+v sawSearch=%t err=%v", page, sawSearch, err)
+	if err := nativeAuthorizeInput(nativeInput{Action: "catalog", Source: sourceCloudFront, Query: "合成旧版", Page: 1}); !errors.Is(err, errNativeBuildSource) {
+		t.Fatalf("frozen legacy source was not blocked by authorization: %v", err)
 	}
-	if page.Items[0].ID != "cloudfront:legacy-1" || page.Items[0].Episodes != 9 {
-		t.Fatalf("wrong legacy search item: %+v", page.Items[0])
+	if _, err := engine.nativeCatalog(context.Background(), nativeInput{Source: sourceCloudFront, Query: "合成旧版", Page: 1}); err == nil {
+		t.Fatal("frozen legacy source passed native catalog")
+	}
+	items, more, err := engine.downloader.searchLegacyDramas(context.Background(), "合成旧版", 1)
+	if err != nil || !sawSearch || !more || len(items) != 2 {
+		t.Fatalf("legacy online search failed: items=%+v more=%t sawSearch=%t err=%v", items, more, sawSearch, err)
+	}
+	normalized := nativeNormalize(items[0])
+	if normalized.ID != "cloudfront:legacy-1" || normalized.Episodes != 9 {
+		t.Fatalf("wrong legacy search item: %+v", normalized)
 	}
 }

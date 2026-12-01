@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:duanju_app/app_build.dart';
 import 'package:duanju_app/catalog_browser.dart';
 import 'package:duanju_app/core_bridge.dart';
+import 'package:duanju_app/local_profiles.dart';
 import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/main.dart';
 import 'package:duanju_app/models.dart';
 import 'package:duanju_app/ranking_models.dart';
+import 'package:duanju_app/sources_screen.dart';
 import 'package:duanju_app/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -161,17 +164,19 @@ void main() {
   }
 
   testWidgets(
-    'one Huangguo source merges catalogs and categories and rejects stale replies',
+    'Huangguo exposes only the new AI route and rejects stale replies',
     (tester) async {
       final repository = CategoryRepository();
       await mount(tester, repository, source: 'huangguoai');
+      expect(SourceSite.isAvailable('huangguoai'), isTrue);
+      expect(SourceSite.isAvailable('huangguo-video'), isFalse);
+      expect(SourceSite.isAvailable('cloudfront'), isFalse);
+      expect(SourceSite.isKnown('huangguo-video'), isTrue);
+      expect(SourceSite.isKnown('cloudfront'), isTrue);
       expect(find.text('黄果'), findsOneWidget);
       expect(find.text('入口'), findsNothing);
       expect(find.text('旧版'), findsNothing);
-      expect(
-        repository.categoryRequests.toSet(),
-        containsAll(['huangguo-video||1', 'huangguoai||1', 'cloudfront||1']),
-      );
+      expect(repository.categoryRequests.toSet(), {'huangguoai||1'});
       expect(find.text('AI成人短剧'), findsNothing);
       expect(find.text('AI 短剧'), findsOneWidget);
       Future<void> choose(String name) async {
@@ -194,15 +199,65 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('过期分类结果'), findsNothing);
+      expect(repository.categoryRequests, contains('huangguoai|ai-duanju|1'));
       expect(
-        repository.categoryRequests,
-        containsAll(['huangguoai|ai-duanju|1', 'cloudfront|old-short|1']),
+        repository.categoryRequests.where(
+          (entry) =>
+              entry.startsWith('cloudfront|') ||
+              entry.startsWith('huangguo-video|'),
+        ),
+        isEmpty,
       );
       expect(find.text('huangguoai · ai-duanju'), findsOneWidget);
-      expect(find.text('cloudfront · old-short'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
     skip: !allSourcesEnabled,
+  );
+
+  testWidgets(
+    'frozen Huangguo legacy profiles remain valid and show only the new route',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'profiles': jsonEncode([
+          LocalProfile(
+            id: 'default',
+            name: '管理员',
+            admin: true,
+            salt: '0' * 32,
+            pinHash: '1' * 64,
+          ).toJson(),
+          const LocalProfile(
+            id: 'viewer',
+            name: '旧黄果用户',
+            sources: ['huangguo-video', 'cloudfront', 'huangguoai'],
+            download: false,
+          ).toJson(),
+        ]),
+        'activeProfile': 'viewer',
+        'profile.viewer.source': 'cloudfront',
+      });
+      final store = LocalStore(await SharedPreferences.getInstance());
+      addTearDown(store.dispose);
+      expect(store.configurationError, isNull);
+      expect(store.allowsSource('cloudfront'), isFalse);
+      expect(store.allowsSource('huangguo-video'), isFalse);
+      expect(
+        store.sources.map((site) => site.id).toList(),
+        allSourcesEnabled ? ['huangguoai'] : <String>[],
+      );
+      if (!allSourcesEnabled) return;
+      expect(store.source, 'huangguoai');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SourcesScreen(repository: CategoryRepository(), store: store),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('source-huangguoai')), findsOneWidget);
+      expect(find.byKey(const ValueKey('source-cloudfront')), findsNothing);
+      expect(find.byKey(const ValueKey('source-huangguo-video')), findsNothing);
+      expect(find.byType(ExpansionTile), findsNothing);
+    },
   );
 
   test(
@@ -244,7 +299,7 @@ void main() {
         ..paginate = true;
       final browser = CatalogBrowser(repository);
       final group = SourceGroup.fromSources(
-        SourceSite.knownValues,
+        SourceSite.allValues,
       ).firstWhere((group) => group.id == 'huangguo');
       final first = await browser.load(group);
       expect(first.items.length, 2);

@@ -92,7 +92,7 @@ func splitProviderDramaID(id string) (source, sourceID string, ok bool) {
 
 func isHuangguoProviderSource(source string) bool {
 	switch canonicalProviderSource(source) {
-	case sourceHuangguoAI, sourceHuangguoVideo, sourceHuangdou, sourceHongguo, sourceHuangju, sourceYeguo, sourceCloudFront:
+	case sourceHuangguoAI, sourceHuangdou, sourceHongguo, sourceHuangju, sourceYeguo:
 		return true
 	default:
 		return isDuanjuProviderSource(source)
@@ -214,8 +214,6 @@ func (d *Downloader) GetHuangguoChapters(ctx context.Context, source, sourceID s
 	switch canonicalProviderSource(source) {
 	case sourceHuangguoAI:
 		return d.fetchHuangguoAIChapters(ctx, sourceID)
-	case sourceHuangguoVideo:
-		return d.fetchHuangguoVideoChapters(ctx, sourceID)
 	case sourceHuangdou:
 		return d.fetchHuangdouChapters(ctx, sourceID)
 	case sourceHongguo:
@@ -229,8 +227,6 @@ func (d *Downloader) GetHuangguoChapters(ctx context.Context, source, sourceID s
 	case sourceDSD:
 		drama, chapters, err := d.fetchDSDDetail(ctx, sourceID)
 		return drama.DisplayTitle(), chapters, err
-	case sourceCloudFront:
-		return d.fetchLegacyChapters(ctx, sourceID)
 	default:
 		if isDuanjuProviderSource(source) {
 			drama, chapters, err := d.fetchDuanjuDetail(ctx, source, sourceID)
