@@ -45,3 +45,7 @@ macos/Runner/GeneratedPluginRegistrant.*
 # 归档目录（旧版本、构建缓存、签名材料备份）
 /archive/
 windows/runner/duanju_core.build.json
+
+# 决策笔记看板生成产物
+board.html
+demo.html
