@@ -41,3 +41,6 @@ macos/Flutter/ephemeral/
 macos/Flutter/GeneratedPluginRegistrant.swift
 macos/Runner/GeneratedPluginRegistrant.*
 **/xcuserdata/
+
+# 归档目录（旧版本、构建缓存、签名材料备份）
+/archive/
