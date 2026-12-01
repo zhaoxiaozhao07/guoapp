@@ -5,8 +5,8 @@ Flutter 多端独立短剧应用，原名“短剧库 APP”。站源请求、�
 0.2.82 修复黄豆线路与付费识别、剧果分类解析及网果搜索降级：
 - 黄豆（`huangdou`）：默认线路从已停服的 `tideember.cc` / 证书过期的 `xqjurgek.top` 切换至当前有效主站 `https://lozmglzt.cc` 及 5 条兜底域名（`lozmglzt.cc`、`w536xs6mj.cc`、`jfcwtmyp.cc`、`u6mvev63ap.cc`、`qwyyalez.cc`），新增官方动态线路配置解析 `discoverHuangdouRoutes`（支持 GitLab / jsDelivr 镜像 AES-256-GCM 线路清单），当预设线路全部不可达时自动刷新并故障转移；忽略指向已废弃旧域的本地残留配置。同时补齐黄豆新增付费类型识别（`pay_type` / 分集 `type` 识别 `money` / `coin` / `points` 及 `coin_episodes` / `points_episodes`），修复金币番外绕过 VIP 过滤及导致健康检测撞试看失败的问题。本机实测五步健康检测全过（30 部 / 1 集 / 密钥 16B / 媒体 206）且 `huangdou-all` 榜单返回 20 条。
 - 剧果（`huangju`）：放宽 `GET /categories` 响应大小至 1 MB 与数组上限至 5000，过滤零剧集（`dramaCount == 0`）、含拼接逗号的超长脏标签及非法/重复条目，按剧集数降序保留前 120 个有效主分类（加上“全部”“最新”共 122 项），修复上游标签膨胀触发 `>300` 上限误报。本机实测分类 122 项、分类目录 20 部、五步健康检测全过（40 部 / 7 集 / 媒体 206）、在线搜索 5 条。
-- 网果（`wangguo`）：因源站搜索页新增安全验证门禁，不可绕过，将网果在线搜索降级为本机已加载剧库筛选（Go 侧 `duanjuProviderCatalog` 关闭 `Searcher` / `Paged` 并使不支持在线搜索的短剧源在 `nativeCatalog` 平滑回落至 `LocalSearch`，Flutter 侧 `SourceSite.duanjuPaged` 移除 `wangguo`），目录浏览、详情与播放不受影响。本机实测五步健康检测全过（24 部 / 1 集 / 媒体 206）且本地筛选正常。
-- 黄果新版（`huangguoai`）复核全绿（分类 4 项、五步检测 70 部 / 6 集 / 16B 密钥 / 媒体 206、搜索“母上攻略” 29 条），冻结的 `cloudfront` / `huangguo-video` 全部拦截；红果暂按用户要求保持不动待国内节点复测；皮果 `ptt.red` 的 HTTP 496 工作量验证门禁不做绕过处理。已通过 Go 双版本（全站源 `-race` / 红果版）单元测试、`dart format`、`flutter analyze`（改动文件 0 issues）及 `test/catalog_categories_test.dart` 双版本测试，未重新打包与设备端验收，保持开发快照状态。
+- 网果（`wangguo`）：因源站搜索页新增安全验证页面，将网果在线搜索降级为本机已加载剧库筛选（Go 侧 `duanjuProviderCatalog` 关闭 `Searcher` / `Paged` 并使不支持在线搜索的短剧源在 `nativeCatalog` 平滑回落至 `LocalSearch`，Flutter 侧 `SourceSite.duanjuPaged` 移除 `wangguo`），目录浏览、详情与播放不受影响。本机实测五步健康检测全过（24 部 / 1 集 / 媒体 206）且本地筛选正常。
+- 黄果新版（`huangguoai`）复核全绿（分类 4 项、五步检测 70 部 / 6 集 / 16B 密钥 / 媒体 206、搜索“母上攻略” 29 条），冻结的 `cloudfront` / `huangguo-video` 全部拦截；红果暂按要求保持不动待其他代理/国内节点复测；皮果 `ptt.red` 的 HTTP 496 工作量验证问题待后续处理。已通过 Go 双版本（全站源 `-race` / 红果版）单元测试、`dart format`、`flutter analyze`（改动文件 0 issues）及 `test/catalog_categories_test.dart` 双版本测试，未做设备端播放验收，保持开发快照状态。
 
 0.2.81 冻结黄果旧版路线并完成全站源线路巡检：黄果分组原含 `huangguoai`（黄果 AI）、`huangguo-video`（黄果视频，现全站返回 Cloudflare 403 / error code 1007）与 `cloudfront`（黄果旧版，旧 API 剧库易触发 4007 限频且清晰度与集数偏旧）。现按注册表与运行时路由级冻结 `cloudfront` 与 `huangguo-video`——Go 核心在 `isHuangguoProviderSource`、`app_runtime.go`、`app_categories.go`、`GetHuangguoChapters` 中停用二者入口并由 `nativeAuthorizeInput` 统一拒绝新请求；Flutter 侧从 `SourceSite.knownValues`（即界面可用站源）与 `pagedSearch` 移除二者，仅保留并展示新版 `huangguoai`，站源管理页在黄果仅剩单入口时直接平铺卡片不再套折叠框；`SourceSite.allValues` 与底层协议实现原样保留，确保老用户多账号配置不触发损坏锁定、历史收藏/观看记录与局域网同步平滑兼容，日后亦便于解冻恢复。冻结后全站源版当前启用站源 14 个。同步完成 2026-12-01 全平台无图文本接口实测巡检：黄果 AI、野果、芽果、猫果、饭果、河果、星果、花果、伍果 9 源全链路正常；剧果目录/详情/播放/搜索均正常，但 `/categories` 因现返回 420+ 条标签超过核心硬编码上限 300 而报格式无效；网果浏览播放正常，但搜索页新增安全验证门禁；黄豆旧域名 `tideember.cc` 停服/`xqjurgek.top` 证书过期，已定位官方发布页与 5 条新域名（`lozmglzt.cc` 等）并实测现有加密协议全绿可用；皮果 `ptt.red` 分类与搜索页新增 HTTP 496 工作量验证门禁；红果在境外出口下 App 接口全返 200 空体（待大陆直连复测确认）。已通过 Go 双版本（全站源 `-race` / 红果版）定向单元测试、`dart format`、`flutter analyze`（改动文件 0 issues）及 `test/catalog_categories_test.dart` 双版本测试，未重新打包与设备端验收，保持开发快照状态。
 
@@ -84,12 +84,26 @@ Flutter 多端独立短剧应用，原名“短剧库 APP”。站源请求、�
 | 星果（全站源版） | 星星接口连载目录、详情及分集，待验证 | 站源在线搜索（`GET /novel-api/basedata/book/searchBook`，关键词参数名为 `key`，响应 `data.datalist`，支持 `pageNum` 翻页） |
 | 花果（全站源版） | 网页分类、目录、详情及分集；详情多为单集全集，待验证 | 站源在线搜索 |
 | 牛果（全站源版） | 接口 AES 目录、详情及分集；密钥取自实际请求 URI 前 16 字节，待验证 | 站源在线搜索 |
-| 网果（全站源版） | 网页目录、详情及分集（浏览与播放正常） | 筛选已加载短剧（源站搜索页已启用安全验证门禁，0.2.82 起降级为本机筛选） |
+| 网果（全站源版） | 网页目录、详情及分集（浏览与播放正常） | 筛选已加载短剧（源站搜索页已启用安全验证，0.2.82 起降级为本机筛选） |
 | 发果（全站源版） | 网页分类、目录、详情及分集，待验证 | 站源在线搜索 |
-| 皮果（全站源版） | 网页目录与详情；`ptt.red` 分类与搜索页现返回 HTTP 496 工作量验证门禁，不做绕过 | 受工作量验证限制 |
+| 皮果（全站源版） | 网页目录与详情；`ptt.red` 分类与搜索页现返回 HTTP 496 工作量验证（待解决） | 受工作量验证限制（待解决） |
 | 伍果（全站源版） | 网页分类、目录、详情及分集，待验证 | 站源在线搜索 |
 
 站源可用性、清晰度和区域限制取决于源站及网络；应用不解除源站 VIP 或其他授权限制。
+
+### 站源冻结、降级与未解决问题记录（0.2.82）
+
+- **已冻结路线（保留底层实现与历史配置兼容）**：
+  - **黄果旧版（`cloudfront`）**：旧 API 剧库易触发 `4007` 限频且集数不全、清晰度偏低，已冻结；黄果仅展示新版 `huangguoai`。
+  - **黄果视频（`huangguo-video`）**：`https://huangguo.video/` 全站返回 Cloudflare `HTTP 403 / error code 1007`，已冻结。
+  - **历史剔除（0.2.79）**：观果（403）、牛果（TLS 超时）、帝果（全 VIP 无免费分集）、发果（线路受限），2026-12-01 复查仍维持原状。
+- **已降级功能**：
+  - **网果（`wangguo`）**：源站搜索页新增安全验证，在线分页搜索降级为本机已加载剧库筛选；目录、详情与在线播放正常。
+- **尚未解决与待跟进问题**：
+  - **皮果（`piguo`）**：`ptt.red` 分类页与搜索页返回 `HTTP 496` 工作量验证，当前目录/分类/搜索不可用，待后续处理或决定是否冻结。
+  - **红果（`hongguo`）**：当前测试出口（境外 IP）下 App 接口返回 `HTTP 200` 空响应体，暂未改动，待其他代理或大陆直连节点复测。
+  - **网果在线搜索**：受源站安全验证限制暂未恢复联网搜索，当前通过本机筛选兜底。
+  - **验证与基线测试**：本轮修复未做真机播放验收；既有 Go 红果游标/榜单缓存及 Flutter 历史界面基线用例待集中测试阶段清理。
 
 ### 启动问题与红果榜单（0.2.18）
 
