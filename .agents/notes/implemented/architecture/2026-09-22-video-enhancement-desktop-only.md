@@ -14,7 +14,7 @@ Status: implemented
    - Windows 清晰优先可使用 `FSRCNNX_x2_8-0-4-1.glsl`；动漫 / AI 动漫档使用 `Anime4K_Upscale_Denoise_CNN_x2_S.glsl`。
    - 当清晰优先、通用内容、插电、实际 D3D11 硬解与对应 GL 渲染器、满足版本要求的 libmpv 及 8-bit SDR 输入同时满足时，尝试带独立标签的 `d3d11vpp`（NVIDIA / Intel VSR）；HDR、Dolby Vision 与 10-bit 保持原播放器处理。
 3. **输出尺寸与失败隔离**：`VideoOutputSizeAdapter` 分离原视频尺寸与目标物理输出尺寸；Shader 资源与 SHA-256 清单位于 `assets/video_enhancement/`，释放至应用私有目录校验后原子替换；编译失败或属性错误仅撤回增强配置并降级，与网络/站源切线逻辑解耦。
-4. **Windows 原生库固定**：`packages/media_kit_libs_windows_video` 固定 x64 libmpv（`20260921 / e76a35ec95`）与 ANGLE 1.0.1 并在下载与配置期校验 SHA-256，以支持 `d3d11vpp` 缩放扩展参数。
+4. **Windows 原生库固定**：`packages/media_kit_libs_windows_video` 固定 x64 libmpv（`20261111 / bcde6b93cc`，原 `20260921` 上游已清理）与 ANGLE 1.0.1 并在下载与配置期校验 SHA-256，以支持 `d3d11vpp` 缩放扩展参数。
 
 ## Alternatives considered
 
