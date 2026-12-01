@@ -35,8 +35,12 @@ String _nativeRequest(String body) {
     );
   } else if (Platform.isMacOS) {
     library = DynamicLibrary.open(
-      path.join(path.dirname(Platform.resolvedExecutable),
-          '..', 'Frameworks', 'libduanju_core.dylib'),
+      path.join(
+        path.dirname(Platform.resolvedExecutable),
+        '..',
+        'Frameworks',
+        'libduanju_core.dylib',
+      ),
     );
   } else if (Platform.isIOS) {
     library = DynamicLibrary.process();
