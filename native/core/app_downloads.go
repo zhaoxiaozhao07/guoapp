@@ -98,8 +98,15 @@ func newNativeDownloads(engine *nativeEngine) *nativeDownloads {
 	settings := engine.resourceSettings()
 	manager.concurrency, manager.bySource = settings.DownloadConcurrency, settings.DownloadBySource
 	manager.resolve = func(ctx context.Context, job nativeDownloadJob) (providerMedia, error) {
-		return engine.downloader.resolveProviderMedia(ctx, Task{
+		media, err := engine.downloader.resolveProviderMedia(ctx, Task{
 			DramaID: job.Drama.ID, DramaTitle: job.Drama.Title, Chapter: job.Chapter, Index: job.Index})
+		if err != nil {
+			return providerMedia{}, err
+		}
+		if media.Preview {
+			return providerMedia{}, errors.New("该集源站只开放试看片段，不能下载完整分集")
+		}
+		return media, nil
 	}
 	manager.loadErr = manager.load()
 	return manager

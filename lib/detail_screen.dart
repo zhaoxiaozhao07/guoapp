@@ -230,8 +230,9 @@ class _DetailScreenState extends State<DetailScreen> {
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
   }
@@ -244,32 +245,6 @@ class _DetailScreenState extends State<DetailScreen> {
         _profileEpoch != widget.store.profileEpoch ||
         !widget.store.allowsSource(detail.drama.source)) {
       return;
-    }
-    if (detail.episodes[index].vip) {
-      final label = detail.episodes[index].priceLabel;
-      final accepted = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(label.isEmpty ? '这是一集 VIP 内容' : '这是一集付费内容（$label）'),
-          content: Text(
-            label.isEmpty ? '站源可能只提供试看或限制播放。' : '站源通常只提供试看；请在站源内解锁后重试。',
-          ),
-          actions: [
-            TextButton(
-              autofocus: AppLayout.isTelevision(context),
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('尝试播放'),
-            ),
-          ],
-        ),
-      );
-      if (accepted != true || !mounted) {
-        return;
-      }
     }
     final saved = widget.store.watched(detail.drama.id);
     final position =
@@ -452,8 +427,9 @@ class _DetailScreenState extends State<DetailScreen> {
                                     ),
                                     mainAxisExtent: math.max(
                                       54,
-                                      MediaQuery.textScalerOf(context)
-                                              .scale(20) +
+                                      MediaQuery.textScalerOf(
+                                            context,
+                                          ).scale(20) +
                                           30,
                                     ),
                                     crossAxisSpacing: 10,
@@ -588,8 +564,9 @@ class _DetailScreenState extends State<DetailScreen> {
                     '选集 · ${episodes.length} 集$current',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 Text(expanded ? '收起' : '展开'),
@@ -676,8 +653,9 @@ class _DetailScreenState extends State<DetailScreen> {
                 children: [
                   Text(
                     drama.title,
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Text(

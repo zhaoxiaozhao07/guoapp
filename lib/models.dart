@@ -9,7 +9,11 @@ class SourceSite {
   final String description;
   bool get onlineSearch => id == 'hongguo' || pagedSearch;
   bool get pagedSearch =>
-      id == 'huangguoai' || id == 'huangju' || id == 'yeguo' || duanjuPaged;
+      id == 'huangguoai' ||
+      id == 'huangju' ||
+      id == 'yeguo' ||
+      id == 'dsd' ||
+      duanjuPaged;
   bool get duanjuPaged =>
       const {'yaguo', 'huaguo', 'piguo', 'wuguo'}.contains(id);
   bool get searchSuggestions => id == 'hongguo';
@@ -26,6 +30,7 @@ class SourceSite {
   };
 
   static const hongguo = SourceSite('hongguo', '红果', '短剧 · 漫剧 · AI 剧');
+  static const dsd = SourceSite('dsd', '帝果', '会员剧库 · 免登录直接播放');
   static const duanjuValues = [
     SourceSite('yaguo', '芽果', '星芽短剧 · 登录接口'),
     SourceSite('maoguo', '猫果', '七猫短剧 · 签名接口'),
@@ -43,6 +48,7 @@ class SourceSite {
     SourceSite('huangju', '剧果', '热门 · 最新 · 分类短剧'),
     SourceSite('yeguo', '野果', '分类短剧 · 在线搜索'),
     SourceSite('huangguoai', '黄果 AI', 'AI 短剧'),
+    dsd,
     ...duanjuValues,
   ];
   static const allValues = [
@@ -53,6 +59,7 @@ class SourceSite {
     SourceSite('huangguo-video', '黄果视频', '视频剧集'),
     SourceSite('huangguoai', '黄果 AI', 'AI 短剧'),
     SourceSite('cloudfront', '黄果旧版', '旧 API 剧库'),
+    dsd,
     ...duanjuValues,
   ];
   static const values = allSourcesEnabled ? knownValues : [hongguo];
@@ -332,6 +339,8 @@ class PlaybackPlan {
     this.routeIndex = 0,
     this.routeCount = 1,
     this.local = false,
+    this.preview = false,
+    this.notice = '',
   });
   final String url;
   final Map<String, String> headers;
@@ -345,10 +354,14 @@ class PlaybackPlan {
   final int routeIndex;
   final int routeCount;
   final bool local;
+  final bool preview;
+  final String notice;
   bool get hasAlternative => session.isNotEmpty && routeIndex + 1 < routeCount;
   factory PlaybackPlan.fromJson(Map<String, dynamic> json) => PlaybackPlan(
     url: json['url'] as String? ?? '',
     local: json['local'] == true,
+    preview: json['preview'] == true,
+    notice: json['notice'] as String? ?? '',
     headers: (json['headers'] as Map? ?? {}).map(
       (key, value) => MapEntry(key.toString(), value.toString()),
     ),

@@ -92,7 +92,7 @@ func splitProviderDramaID(id string) (source, sourceID string, ok bool) {
 
 func isHuangguoProviderSource(source string) bool {
 	switch canonicalProviderSource(source) {
-	case sourceHuangguoAI, sourceHuangdou, sourceHongguo, sourceHuangju, sourceYeguo:
+	case sourceHuangguoAI, sourceHuangdou, sourceHongguo, sourceHuangju, sourceYeguo, sourceDSD:
 		return true
 	default:
 		return isDuanjuProviderSource(source)

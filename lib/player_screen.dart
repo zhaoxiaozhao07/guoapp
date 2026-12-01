@@ -251,10 +251,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         Player(
           configuration: PlayerConfiguration(
             bufferSize: 32 * 1024 * 1024,
-            logLevel:
-                Platform.isWindows || Platform.isMacOS
-                    ? MPVLogLevel.v
-                    : MPVLogLevel.error,
+            logLevel: Platform.isWindows || Platform.isMacOS
+                ? MPVLogLevel.v
+                : MPVLogLevel.error,
           ),
         );
     _surfaceOutput = androidSurfaceViewSupported && widget.videoBuilder == null;
@@ -1160,6 +1159,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           await platform.setProperty('network-timeout', '20');
         }
         _plan = plan;
+        if (plan.notice.isNotEmpty) _notice(plan.notice);
         installed = true;
         _acceptErrors = true;
         await _player.open(
@@ -1768,7 +1768,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         ? televisionTheme(AppTheme.dark)
         : AppTheme.dark;
     final title =
-        '${widget.detail.drama.title} · 第 ${widget.detail.episodes[_index].number} 集${_plan?.local == true ? ' · 本地' : ''}${widget.detail.episodes[_index].vip ? ' · VIP 试看' : ''}${(_plan?.routeIndex ?? 0) > 0 ? ' · 线路 ${_plan!.routeIndex + 1}' : ''}';
+        '${widget.detail.drama.title} · 第 ${widget.detail.episodes[_index].number} 集${_plan?.local == true ? ' · 本地' : ''}${_plan?.preview == true ? ' · 试看片段' : ''}${(_plan?.routeIndex ?? 0) > 0 ? ' · 线路 ${_plan!.routeIndex + 1}' : ''}';
     final hideOverlayForPictureInPicture = _pictureInPictureVisible;
     final Widget controls = hideOverlayForPictureInPicture
         ? const SizedBox.shrink()

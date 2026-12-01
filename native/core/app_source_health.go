@@ -139,7 +139,11 @@ func (engine *nativeEngine) checkSource(ctx context.Context, source string, sele
 				return fmt.Sprintf("%d 集，检测第 %s 集", len(chapters), item.EpisodeString(1)), nil
 			}
 		}
-		return "", errors.New("没有可用于检测的免费分集")
+		if len(chapters) > 0 {
+			chapter = chapters[0]
+			return fmt.Sprintf("%d 集，检测第 %s 集（会员分集）", len(chapters), chapter.EpisodeString(1)), nil
+		}
+		return "", errors.New("站源没有可用分集")
 	}) {
 		return failure
 	}
@@ -153,6 +157,9 @@ func (engine *nativeEngine) checkSource(ctx context.Context, source string, sele
 		}
 		ctx = providerMediaContext(ctx, media.credentials)
 		keyURL, segmentURL, err = engine.downloader.sourceProbeResources(ctx, media)
+		if media.Preview {
+			return "只取得试看片段，源站未开放完整分集", err
+		}
 		return "已取得可识别的播放地址", err
 	}) {
 		return failure

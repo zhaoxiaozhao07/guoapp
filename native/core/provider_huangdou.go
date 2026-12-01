@@ -305,7 +305,7 @@ func (d *Downloader) resolveHuangdouPlayback(ctx context.Context, client *huangd
 	data := huangdouDataMap(decoded)
 	media := firstNonEmpty(mapString(data, "m3u8"), mapString(data, "url"), mapString(data, "play_url"), mapString(data, "playUrl"))
 	if huangdouPreviewOnly(data, media, client.host) {
-		return providerMedia{}, &huangdouAPIError{code: "preview", message: d.huangdouPreviewMessage(ctx, sourceID, seq)}
+		return d.huangdouPreviewMedia(ctx, data, client, sourceID, seq)
 	}
 	if media == "" {
 		media = fmt.Sprintf("%s/api/drama/hls/%s/%d/play.m3u8?line=free", client.host, url.PathEscape(sourceID), seq)
@@ -420,6 +420,39 @@ func isHuangdouAccessError(err error) bool {
 	default:
 		return false
 	}
+}
+
+func (d *Downloader) huangdouPreviewMedia(ctx context.Context, data map[string]any, client *huangdouAPIClient, sourceID string, seq int) (providerMedia, error) {
+	address := firstNonEmpty(mapString(data, "preview_m3u8", "preview_url"), mapString(data, "m3u8"))
+	if address == "" {
+		for _, line := range huangdouList(data["lines"]) {
+			candidate := mapString(line, "url")
+			if candidate != "" && strings.Contains(strings.ToLower(candidate), "preview") {
+				address = candidate
+				break
+			}
+		}
+	}
+	if address == "" {
+		return providerMedia{}, &huangdouAPIError{code: "preview", message: "黄豆仅提供试看，未取得该集正片；不会把试看内容当作完整分集"}
+	}
+	address = resolveProviderURL(client.host+"/", address)
+	if !isProviderHTTPMediaURL(address) {
+		return providerMedia{}, errors.New("黄豆试看片段地址无效")
+	}
+	seconds := atoiDefault(mapString(data, "preview_seconds", "previewSeconds"), 10)
+	if seconds < 1 {
+		seconds = 10
+	}
+	notice := d.huangdouPreviewMessage(ctx, sourceID, seq)
+	if strings.HasPrefix(notice, "黄豆仅提供试看") {
+		notice = fmt.Sprintf("黄豆该集为付费内容，源站只开放 %d 秒试看片段", seconds)
+	} else {
+		notice = strings.TrimSuffix(notice, "，请在黄豆站内购买后再播放") +
+			fmt.Sprintf("，本集只播放源站公开的 %d 秒试看片段", seconds)
+	}
+	return providerMedia{URL: address, Referer: client.host + "/home",
+		Duration: time.Duration(seconds) * time.Second, Preview: true, Notice: notice}, nil
 }
 
 func huangdouPreviewOnly(data map[string]any, media, host string) bool {
