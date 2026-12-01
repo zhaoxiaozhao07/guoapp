@@ -44,3 +44,4 @@ macos/Runner/GeneratedPluginRegistrant.*
 
 # 归档目录（旧版本、构建缓存、签名材料备份）
 /archive/
+windows/runner/duanju_core.build.json
