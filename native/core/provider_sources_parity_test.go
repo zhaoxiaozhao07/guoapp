@@ -2,7 +2,10 @@ package core
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -301,5 +304,100 @@ func TestProviderDSDMediaSigningPropagatesFetchErrors(t *testing.T) {
 	}
 	if path := dsdVplayerMediaPath("https://media.example.test/video/index.m3u8?token=a%2Fb"); path != "/video/index.m3u8?token=a%2Fb" {
 		t.Fatal("dsd media path changed", path)
+	}
+}
+
+func TestHuangjuCategoriesFilterLargeNoisyPayload(t *testing.T) {
+	rows := make([]map[string]any, 0, 360)
+	rows = append(rows,
+		map[string]any{"slug": "hot", "name": "热门", "dramaCount": 999},
+		map[string]any{"slug": "romance", "name": "爱情", "dramaCount": 150},
+		map[string]any{"slug": "adult", "name": "成人", "dramaCount": 3035},
+		map[string]any{"slug": "dup-adult", "name": "成人", "dramaCount": 12},
+		map[string]any{"slug": "noisy-list", "name": "四合院，穿越重生，老嫂子，系统", "dramaCount": 5},
+		map[string]any{"slug": "../bad", "name": "非法", "dramaCount": 8},
+	)
+	for index := 0; index < 350; index++ {
+		rows = append(rows, map[string]any{
+			"slug":       fmt.Sprintf("empty-%d", index),
+			"name":       fmt.Sprintf("空分类%d", index),
+			"dramaCount": 0,
+		})
+	}
+	payload, _ := json.Marshal(rows)
+	d := providerParityDownloader(t, func(request *http.Request, form url.Values) (*http.Response, error) {
+		switch request.URL.Path {
+		case "/auth/guest":
+			return sourceFixtureResponse(request, http.StatusOK, `{"token":"guest-token"}`), nil
+		case "/categories":
+			return sourceFixtureResponse(request, http.StatusOK, string(payload)), nil
+		default:
+			t.Fatalf("unexpected huangju path: %s", request.URL.String())
+			return nil, nil
+		}
+	})
+	categories, err := d.fetchHuangjuCategories(context.Background())
+	if err != nil {
+		t.Fatalf("huangju categories failed on large payload: %v", err)
+	}
+	want := []nativeCategory{
+		{ID: huangjuNewestCategory, Name: "最新"},
+		{ID: "adult", Name: "成人"},
+		{ID: "romance", Name: "爱情"},
+	}
+	if !reflect.DeepEqual(categories, want) {
+		t.Fatalf("unexpected huangju categories: got=%+v want=%+v", categories, want)
+	}
+}
+
+func TestHuangdouRouteConfigDiscoveryAndFailover(t *testing.T) {
+	key, err := hex.DecodeString(huangdouRouteConfigKeyHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := []byte("0123456789ab")
+	plain := []byte(`{"v":1,"dl":["https://tideember.cc","https://fresh-route.example.test","https://fresh-route.example.test/"]}`)
+	encoded := base64.StdEncoding.EncodeToString(append(append([]byte{}, nonce...), gcm.Seal(nil, nonce, plain, nil)...))
+	routes, err := parseHuangdouRouteConfig(encoded)
+	if err != nil || !reflect.DeepEqual(routes, []string{"https://fresh-route.example.test"}) {
+		t.Fatalf("huangdou route config parse failed: routes=%v err=%v", routes, err)
+	}
+
+	var triedHosts []string
+	d := sourceFixtureDownloader(t, func(request *http.Request) (*http.Response, error) {
+		triedHosts = append(triedHosts, request.URL.Host)
+		if request.URL.String() == huangdouRouteConfigURLs[0] {
+			return sourceFixtureResponse(request, http.StatusOK, encoded), nil
+		}
+		if request.URL.Host == "fresh-route.example.test" && request.URL.Path == "/api/drama/list" {
+			return sourceFixtureResponse(request, http.StatusOK, `{"status":"y","data":{"list":[{"id":"hd1","name":"黄豆新线路剧集"}]}}`), nil
+		}
+		return nil, fmt.Errorf("dial failed: %s", request.URL.Host)
+	})
+	d.cfg.HuangdouURL = "https://tideember.cc"
+	if got := d.providerBaseURL(sourceHuangdou); got != huangdouBaseURL {
+		t.Fatalf("deprecated huangdou url was not ignored: %s", got)
+	}
+	var decoded any
+	if err := newHuangdouAPIClient(d).call(context.Background(), "/drama/list", map[string]any{"page": "1"}, &decoded); err != nil {
+		t.Fatalf("huangdou dynamic discovery failover failed: %v (tried=%v)", err, triedHosts)
+	}
+	if d.providerHosts[sourceHuangdou] != "https://fresh-route.example.test" || !d.isHuangdouKnownURL("https://fresh-route.example.test/img.jpg") {
+		t.Fatalf("discovered huangdou route was not remembered: %+v", d.providerHosts)
+	}
+	moneyDrama := huangdouDramaFromMap(map[string]any{"id": "m1", "name": "金币番外", "pay_type": "money"})
+	if moneyDrama.VIP == nil || !*moneyDrama.VIP {
+		t.Fatalf("money pay_type should be treated as paid/VIP: %+v", moneyDrama.VIP)
+	}
+	if !huangdouEpisodeVIP(map[string]any{"pay_type": "money", "free_episodes": 0}, map[string]any{"type": "coin"}, 1) {
+		t.Fatal("coin episode should be marked as paid/VIP")
 	}
 }

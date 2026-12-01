@@ -11,7 +11,7 @@ class SourceSite {
   bool get pagedSearch =>
       id == 'huangguoai' || id == 'huangju' || id == 'yeguo' || duanjuPaged;
   bool get duanjuPaged =>
-      const {'yaguo', 'huaguo', 'wangguo', 'piguo', 'wuguo'}.contains(id);
+      const {'yaguo', 'huaguo', 'piguo', 'wuguo'}.contains(id);
   bool get searchSuggestions => id == 'hongguo';
   String get groupId => switch (id) {
     'huangguo-video' || 'huangguoai' || 'cloudfront' => 'huangguo',

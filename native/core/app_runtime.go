@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -49,6 +48,8 @@ type Downloader struct {
 	providerHosts          map[string]string
 	huangguoAIRoutes       []string
 	huangguoAIRouteChecked bool
+	huangdouRoutes         []string
+	huangdouRouteChecked   bool
 	limiter                *requestLimiter
 	proxyRouter            *proxyRouter
 	hongguoOnce            sync.Once
@@ -576,10 +577,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		result.HasMore = more
 		return result, nil
 	}
-	if query != "" && isDuanjuProviderSource(source) {
-		if !duanjuSupportsSearch(source) {
-			return result, fmt.Errorf("%s 暂不支持在线搜索，可在已加载内容中筛选", duanjuSourceName(source))
-		}
+	if query != "" && isDuanjuProviderSource(source) && duanjuSupportsSearch(source) {
 		items, err := d.searchDuanju(ctx, source, query)
 		if err != nil {
 			return result, err

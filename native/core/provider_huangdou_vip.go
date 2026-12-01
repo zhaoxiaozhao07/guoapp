@@ -6,6 +6,15 @@ import (
 	"strings"
 )
 
+func huangdouPaidType(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "vip", "money", "coin", "points":
+		return true
+	default:
+		return false
+	}
+}
+
 func huangdouVIPFlag(item map[string]any) *bool {
 	var known *bool
 	for _, key := range []string{"is_vip", "isVip"} {
@@ -19,11 +28,12 @@ func huangdouVIPFlag(item map[string]any) *bool {
 			known = &result
 		}
 	}
-	switch strings.ToLower(mapString(item, "pay_type")) {
-	case "vip":
+	payType := strings.ToLower(mapString(item, "pay_type"))
+	if huangdouPaidType(payType) {
 		result := true
 		return &result
-	case "free":
+	}
+	if payType == "free" {
 		result := false
 		known = &result
 	}
@@ -34,7 +44,7 @@ func huangdouVIPFlag(item map[string]any) *bool {
 		}
 	}
 	for _, episode := range huangdouList(item["episodes"]) {
-		if strings.EqualFold(mapString(episode, "type"), "vip") {
+		if huangdouPaidType(mapString(episode, "type")) {
 			result := true
 			return &result
 		}
@@ -44,10 +54,12 @@ func huangdouVIPFlag(item map[string]any) *bool {
 
 func huangdouVIPEpisodes(item map[string]any) []int {
 	var result []int
-	if values, ok := item["vip_episodes"].([]any); ok {
-		for _, value := range values {
-			if index, err := strconv.Atoi(fmt.Sprint(value)); err == nil && index > 0 && index <= 10000 {
-				result = append(result, index)
+	for _, key := range []string{"vip_episodes", "coin_episodes", "points_episodes"} {
+		if values, ok := item[key].([]any); ok {
+			for _, value := range values {
+				if index, err := strconv.Atoi(fmt.Sprint(value)); err == nil && index > 0 && index <= 10000 {
+					result = append(result, index)
+				}
 			}
 		}
 	}
@@ -55,10 +67,11 @@ func huangdouVIPEpisodes(item map[string]any) []int {
 }
 
 func huangdouEpisodeVIP(detail, episode map[string]any, seq int) bool {
-	switch strings.ToLower(mapString(episode, "type")) {
-	case "vip":
+	episodeType := strings.ToLower(mapString(episode, "type"))
+	if huangdouPaidType(episodeType) {
 		return true
-	case "free":
+	}
+	if episodeType == "free" {
 		return false
 	}
 	for _, index := range huangdouVIPEpisodes(detail) {
@@ -69,7 +82,7 @@ func huangdouEpisodeVIP(detail, episode map[string]any, seq int) bool {
 	if flag := huangdouVIPFlag(episode); flag != nil {
 		return *flag
 	}
-	if strings.EqualFold(mapString(detail, "pay_type"), "vip") {
+	if huangdouPaidType(mapString(detail, "pay_type")) {
 		free, err := strconv.Atoi(mapString(detail, "free_episodes"))
 		return err == nil && free >= 0 && seq > free
 	}

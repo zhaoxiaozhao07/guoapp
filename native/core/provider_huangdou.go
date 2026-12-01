@@ -9,6 +9,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,11 +23,219 @@ import (
 )
 
 const (
-	huangdouBaseURL     = "https://tideember.cc"
-	huangdouVersion     = "2.0.0"
-	huangdouDeviceType  = "web"
-	huangdouPlatformKey = "7961beb44246e3012ce228d6b5ced05a"
+	huangdouBaseURL           = "https://lozmglzt.cc"
+	huangdouVersion           = "2.0.0"
+	huangdouDeviceType        = "web"
+	huangdouPlatformKey       = "7961beb44246e3012ce228d6b5ced05a"
+	huangdouRouteConfigKeyHex = "7127fe3cb8ef5bea708306ee7ae109f3c121aad09590f27e3bcdc07e1b255b54"
 )
+
+var (
+	huangdouFallbackHosts = []string{
+		"https://lozmglzt.cc",
+		"https://w536xs6mj.cc",
+		"https://jfcwtmyp.cc",
+		"https://u6mvev63ap.cc",
+		"https://qwyyalez.cc",
+	}
+	huangdouRouteConfigURLs = []string{
+		"https://gitlab.com/api/v4/projects/kle-group3%2Fassets/repository/files/d.txt/raw?ref=main",
+		"https://cdn.jsdelivr.net/gh/npskle/assets@c64314c8897f97a663c3b549c809eacdc4611343/d.txt",
+	}
+)
+
+func huangdouIsDeprecatedHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	return host == "tideember.cc" || host == "xqjurgek.top"
+}
+
+func huangdouIsDeprecatedRoute(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Hostname() == "" {
+		return false
+	}
+	return huangdouIsDeprecatedHost(parsed.Hostname())
+}
+
+func huangdouIsKnownHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return false
+	}
+	if huangdouIsDeprecatedHost(host) {
+		return true
+	}
+	for _, route := range huangdouFallbackHosts {
+		if parsed, err := url.Parse(route); err == nil && strings.EqualFold(parsed.Hostname(), host) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeHuangdouRoute(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil {
+		return ""
+	}
+	if huangdouIsDeprecatedHost(parsed.Hostname()) {
+		return ""
+	}
+	return parsed.Scheme + "://" + parsed.Host
+}
+
+func parseHuangdouRouteConfig(encoded string) ([]string, error) {
+	key, err := hex.DecodeString(huangdouRouteConfigKeyHex)
+	if err != nil {
+		return nil, err
+	}
+	compact := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+			return -1
+		}
+		return r
+	}, encoded)
+	raw, err := base64.StdEncoding.DecodeString(compact)
+	if err != nil || len(raw) < 28 {
+		return nil, errors.New("黄豆线路配置格式无效")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := gcm.Open(nil, raw[:12], raw[12:], nil)
+	if err != nil {
+		return nil, errors.New("黄豆线路配置解密失败")
+	}
+	var payload struct {
+		DL []string `json:"dl"`
+	}
+	if err := json.Unmarshal(plain, &payload); err != nil {
+		return nil, errors.New("黄豆线路列表格式无效")
+	}
+	seen := map[string]bool{}
+	routes := make([]string, 0, len(payload.DL))
+	for _, entry := range payload.DL {
+		route := normalizeHuangdouRoute(entry)
+		if route == "" || seen[route] {
+			continue
+		}
+		seen[route] = true
+		routes = append(routes, route)
+		if len(routes) >= 20 {
+			break
+		}
+	}
+	if len(routes) == 0 {
+		return nil, errors.New("黄豆线路列表为空")
+	}
+	return routes, nil
+}
+
+func (d *Downloader) discoverHuangdouRoutes(ctx context.Context, force bool) []string {
+	d.providerMu.Lock()
+	cached := append([]string(nil), d.huangdouRoutes...)
+	checked := d.huangdouRouteChecked
+	d.providerMu.Unlock()
+	if !force && len(cached) > 0 {
+		return cached
+	}
+	if !force && checked {
+		return nil
+	}
+	var routes []string
+	for _, configURL := range huangdouRouteConfigURLs {
+		if ctx.Err() != nil {
+			break
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, configURL, nil)
+		if err != nil {
+			continue
+		}
+		req.Header.Set("User-Agent", userAgent)
+		resp, err := d.doCatalogRequestWithTimeout(req, 8*time.Second)
+		if err != nil {
+			continue
+		}
+		blob, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		_ = resp.Body.Close()
+		if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			continue
+		}
+		parsed, parseErr := parseHuangdouRouteConfig(string(blob))
+		if parseErr == nil && len(parsed) > 0 {
+			routes = parsed
+			break
+		}
+	}
+	d.providerMu.Lock()
+	d.huangdouRouteChecked = true
+	if len(routes) > 0 {
+		d.huangdouRoutes = append([]string(nil), routes...)
+		if d.providerHosts == nil {
+			d.providerHosts = map[string]string{}
+		}
+		d.providerHosts[sourceHuangdou] = routes[0]
+	}
+	d.providerMu.Unlock()
+	return routes
+}
+
+func (d *Downloader) isHuangdouKnownURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if huangdouIsKnownHost(host) {
+		return true
+	}
+	d.providerMu.Lock()
+	routes := append([]string(nil), d.huangdouRoutes...)
+	if preferred := strings.TrimSpace(d.providerHosts[sourceHuangdou]); preferred != "" {
+		routes = append(routes, preferred)
+	}
+	d.providerMu.Unlock()
+	for _, route := range routes {
+		if candidate, parseErr := url.Parse(strings.TrimSpace(route)); parseErr == nil && strings.EqualFold(candidate.Hostname(), host) {
+			return true
+		}
+	}
+	if configured := strings.TrimSpace(d.cfg.HuangdouURL); configured != "" {
+		if candidate, parseErr := url.Parse(configured); parseErr == nil && strings.EqualFold(candidate.Hostname(), host) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Downloader) huangdouCandidateHosts(initial string) []string {
+	seen := map[string]bool{}
+	var hosts []string
+	add := func(raw string) {
+		route := normalizeHuangdouRoute(raw)
+		if route == "" || seen[route] {
+			return
+		}
+		seen[route] = true
+		hosts = append(hosts, route)
+	}
+	add(initial)
+	d.providerMu.Lock()
+	add(d.providerHosts[sourceHuangdou])
+	for _, route := range d.huangdouRoutes {
+		add(route)
+	}
+	d.providerMu.Unlock()
+	for _, route := range huangdouFallbackHosts {
+		add(route)
+	}
+	return hosts
+}
 
 type huangdouAPIClient struct {
 	d         *Downloader
@@ -42,7 +251,7 @@ func newHuangdouAPIClient(d *Downloader) *huangdouAPIClient {
 	}
 	host := d.providerBaseURL(sourceHuangdou)
 	d.providerMu.Lock()
-	if preferred := d.providerHosts[sourceHuangdou]; preferred != "" {
+	if preferred := normalizeHuangdouRoute(d.providerHosts[sourceHuangdou]); preferred != "" {
 		host = preferred
 	}
 	d.providerMu.Unlock()
@@ -119,32 +328,65 @@ func (d *Downloader) resolveHuangdouPlayback(ctx context.Context, client *huangd
 }
 
 func (c *huangdouAPIClient) call(ctx context.Context, path string, data map[string]any, out *any) error {
-	retries := c.d.cfg.Retries
-	if retries < 1 {
-		retries = 1
-	}
-	var lastErr error
-	for attempt := 0; attempt < retries; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
+	configured := strings.TrimSpace(c.d.cfg.HuangdouURL)
+	if configured != "" && !huangdouIsDeprecatedRoute(configured) {
+		retries := c.d.cfg.Retries
+		if retries < 1 {
+			retries = 1
 		}
-		if attempt > 0 {
-			select {
-			case <-time.After(time.Duration(attempt) * time.Second):
-			case <-ctx.Done():
-				return ctx.Err()
+		var lastErr error
+		for attempt := 0; attempt < retries; attempt++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if attempt > 0 {
+				select {
+				case <-time.After(time.Duration(attempt) * time.Second):
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			lastErr = c.callOnce(ctx, path, data, out)
+			if lastErr == nil {
+				return nil
+			}
+			var apiErr *huangdouAPIError
+			if errors.As(lastErr, &apiErr) {
+				return lastErr
 			}
 		}
-		lastErr = c.callOnce(ctx, path, data, out)
-		if lastErr == nil {
-			return nil
+		return lastErr
+	}
+	tried := map[string]bool{}
+	var lastErr error
+	tryHosts := func(hosts []string) (bool, error) {
+		for _, host := range hosts {
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+			if host == "" || tried[host] {
+				continue
+			}
+			tried[host] = true
+			c.host = host
+			err := c.callOnce(ctx, path, data, out)
+			if err == nil {
+				return true, nil
+			}
+			lastErr = err
+			var apiErr *huangdouAPIError
+			if errors.As(err, &apiErr) {
+				return false, err
+			}
 		}
-		var apiErr *huangdouAPIError
-		if errors.As(lastErr, &apiErr) {
-			return lastErr
-		}
-		if c.host == huangdouBaseURL && c.d.cfg.HuangdouURL == "" {
-			c.host = "https://xqjurgek.top"
+		return false, nil
+	}
+	if ok, err := tryHosts(c.d.huangdouCandidateHosts(c.host)); ok || err != nil {
+		return err
+	}
+	if discovered := c.d.discoverHuangdouRoutes(ctx, true); len(discovered) > 0 {
+		if ok, err := tryHosts(discovered); ok || err != nil {
+			return err
 		}
 	}
 	return lastErr
@@ -264,6 +506,9 @@ func (c *huangdouAPIClient) callOnce(ctx context.Context, path string, data map[
 		}
 	}
 	c.d.providerMu.Lock()
+	if c.d.providerHosts == nil {
+		c.d.providerHosts = map[string]string{}
+	}
 	c.d.providerHosts[sourceHuangdou] = c.host
 	c.d.providerMu.Unlock()
 	if out != nil {
@@ -368,7 +613,7 @@ func huangdouDramaFromMap(item map[string]any) Drama {
 		}
 	}
 	category := firstNonEmpty(mapString(item, "category", "category_name", "categoryName"), "未分类")
-	return Drama{VIP: huangdouVIPFlag(item), ID: providerDramaID(sourceHuangdou, sourceID), Source: sourceHuangdou, SourceID: sourceID, Title: title, Name: title, Desc: firstNonEmpty(mapString(item, "description"), mapString(item, "summary")), Intro: firstNonEmpty(mapString(item, "description"), mapString(item, "summary")), Cover: cover, CoverURL: cover, CategoryName: category, ChannelName: "tideember.cc", Remark: remark, TotalEpisode: mapString(item, "episode_count"), EpisodeCount: mapString(item, "episode_count"), Tags: mapStringSlice(item, "tags"), ReleaseStatus: releaseStatus, Heat: mapString(item, "hot_rate"), Views: normalizeViews(mapString(item, "click")), OnlineDate: providerReleaseDate(mapString(item, "issue_date"))}
+	return Drama{VIP: huangdouVIPFlag(item), ID: providerDramaID(sourceHuangdou, sourceID), Source: sourceHuangdou, SourceID: sourceID, Title: title, Name: title, Desc: firstNonEmpty(mapString(item, "description"), mapString(item, "summary")), Intro: firstNonEmpty(mapString(item, "description"), mapString(item, "summary")), Cover: cover, CoverURL: cover, CategoryName: category, ChannelName: "黄豆", Remark: remark, TotalEpisode: mapString(item, "episode_count"), EpisodeCount: mapString(item, "episode_count"), Tags: mapStringSlice(item, "tags"), ReleaseStatus: releaseStatus, Heat: mapString(item, "hot_rate"), Views: normalizeViews(mapString(item, "click")), OnlineDate: providerReleaseDate(mapString(item, "issue_date"))}
 }
 
 func huangdouDataMap(v any) map[string]any {

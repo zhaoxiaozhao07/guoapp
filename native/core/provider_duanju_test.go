@@ -303,11 +303,14 @@ func TestDuanjuHeguoParsesNextDataWrappedResponses(t *testing.T) {
 }
 
 func TestDuanjuSearchSupportMatchesReferenceScripts(t *testing.T) {
-	supported := []string{sourceYaguo, sourceMaoguo, sourceFanguo, sourceHeguo, sourceXingguo, sourceHuaguo, sourceWangguo, sourcePiguo, sourceWuguo}
+	supported := []string{sourceYaguo, sourceMaoguo, sourceFanguo, sourceHeguo, sourceXingguo, sourceHuaguo, sourcePiguo, sourceWuguo}
 	for _, source := range supported {
 		if !duanjuSupportsSearch(source) {
 			t.Fatalf("%s should support online search", source)
 		}
+	}
+	if duanjuSupportsSearch(sourceWangguo) || duanjuSupportsPaging(sourceWangguo) {
+		t.Fatal("wangguo search should stay downgraded to local filtering")
 	}
 	if duanjuSupportsSearch("shuangguo") || duanjuSupportsSearch("muguo") {
 		t.Fatal("removed sources must not advertise search")
@@ -315,7 +318,7 @@ func TestDuanjuSearchSupportMatchesReferenceScripts(t *testing.T) {
 	if duanjuSupportsSearch(sourceHongguo) {
 		t.Fatal("duanju search support leaked onto an existing source")
 	}
-	for _, source := range []string{sourceYaguo, sourceHuaguo, sourceWangguo, sourcePiguo, sourceWuguo} {
+	for _, source := range []string{sourceYaguo, sourceHuaguo, sourcePiguo, sourceWuguo} {
 		if !duanjuSupportsPaging(source) {
 			t.Fatalf("%s should support paging", source)
 		}
@@ -437,6 +440,12 @@ func TestDuanjuCleanTitleStripsLiveSeoSuffixes(t *testing.T) {
 
 func TestDuanjuSearchCoverageMatchesImplementedSources(t *testing.T) {
 	for _, spec := range duanjuProviderCatalog {
+		if spec.ID == sourceWangguo {
+			if spec.Searcher || duanjuSupportsSearch(spec.ID) {
+				t.Fatal("wangguo must stay on local catalog filtering")
+			}
+			continue
+		}
 		if !spec.Searcher {
 			t.Fatalf("%s must advertise online search", spec.ID)
 		}
@@ -446,6 +455,18 @@ func TestDuanjuSearchCoverageMatchesImplementedSources(t *testing.T) {
 	}
 	if !duanjuSupportsSearch(sourceHeguo) || !duanjuSupportsSearch(sourceXingguo) {
 		t.Fatal("heguo and xingguo search must be advertised")
+	}
+	engine := sourceFixtureEngine(t, func(request *http.Request) (*http.Response, error) {
+		t.Fatalf("wangguo local search must not issue network request: %s", request.URL.String())
+		return nil, nil
+	})
+	engine.catalogs[sourceWangguo] = []nativeDrama{
+		{ID: "wangguo:1", Source: sourceWangguo, Title: "都市逆袭"},
+		{ID: "wangguo:2", Source: sourceWangguo, Title: "古装甜宠"},
+	}
+	page, err := engine.nativeCatalog(context.Background(), nativeInput{Source: sourceWangguo, Query: "都市", Page: 1})
+	if err != nil || !page.LocalSearch || len(page.Items) != 1 || page.Items[0].ID != "wangguo:1" {
+		t.Fatalf("wangguo local search fallback failed: page=%+v err=%v", page, err)
 	}
 }
 

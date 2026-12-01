@@ -115,27 +115,65 @@ func huangjuDramaFromMap(row map[string]any, site, sourceID string) (Drama, erro
 }
 
 func (d *Downloader) fetchHuangjuCategories(ctx context.Context) ([]nativeCategory, error) {
-	response, err := d.huangjuClient().get(ctx, "/categories", nil, 256<<10)
+	response, err := d.huangjuClient().get(ctx, "/categories", nil, 1<<20)
 	if err != nil {
 		return nil, err
 	}
 	rows, valid := huangjuPayload(response.value).([]any)
-	if !valid || len(rows) > 300 {
+	if !valid || len(rows) > 5000 {
 		return nil, errors.New("剧果分类数据格式无效")
 	}
-	categories := []nativeCategory{{ID: huangjuNewestCategory, Name: "最新"}}
-	seen := map[string]bool{huangjuNewestCategory: true}
-	for _, entry := range rows {
-		row, _ := entry.(map[string]any)
-		id, name := mapString(row, "slug"), mapString(row, "name")
-		if id == "hot" {
+	type candidate struct {
+		id    string
+		name  string
+		count int
+		order int
+	}
+	candidates := make([]candidate, 0, len(rows))
+	hasPositiveCount := false
+	for index, entry := range rows {
+		row, ok := entry.(map[string]any)
+		if !ok {
 			continue
 		}
-		if !validNativeCategory(sourceHuangju, id) || id == "" || name == "" || len([]rune(name)) > 48 || seen[id] {
-			return nil, errors.New("剧果分类数据包含无效或重复条目")
+		id, name := strings.TrimSpace(mapString(row, "slug")), strings.TrimSpace(mapString(row, "name"))
+		if id == "" || id == "hot" || name == "" || len([]rune(name)) > 24 || strings.ContainsAny(name, ",，、") || !validNativeCategory(sourceHuangju, id) {
+			continue
 		}
-		seen[id] = true
-		categories = append(categories, nativeCategory{ID: id, Name: name})
+		count, _ := huangjuInteger(row["dramaCount"], 100000000)
+		if count > 0 {
+			hasPositiveCount = true
+		}
+		candidates = append(candidates, candidate{id: id, name: name, count: count, order: index})
+	}
+	if hasPositiveCount {
+		filtered := make([]candidate, 0, len(candidates))
+		for _, item := range candidates {
+			if item.count > 0 {
+				filtered = append(filtered, item)
+			}
+		}
+		sort.SliceStable(filtered, func(i, j int) bool {
+			if filtered[i].count != filtered[j].count {
+				return filtered[i].count > filtered[j].count
+			}
+			return filtered[i].order < filtered[j].order
+		})
+		candidates = filtered
+	}
+	categories := []nativeCategory{{ID: huangjuNewestCategory, Name: "最新"}}
+	seenID := map[string]bool{huangjuNewestCategory: true}
+	seenName := map[string]bool{"最新": true}
+	for _, item := range candidates {
+		if seenID[item.id] || seenName[item.name] {
+			continue
+		}
+		seenID[item.id] = true
+		seenName[item.name] = true
+		categories = append(categories, nativeCategory{ID: item.id, Name: item.name})
+		if len(categories) >= 121 {
+			break
+		}
 	}
 	return categories, nil
 }

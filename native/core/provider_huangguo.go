@@ -106,7 +106,7 @@ func canonicalProviderSource(source string) string {
 		return sourceHuangguoAI
 	case "huangguo-video", "huangguo.video":
 		return sourceHuangguoVideo
-	case "huangdou", "tideember.cc", "xqjurgek.top":
+	case "huangdou":
 		return sourceHuangdou
 	case "hongguo", "hongguoduanju.com":
 		return sourceHongguo
@@ -121,6 +121,9 @@ func canonicalProviderSource(source string) string {
 	}
 	if canonical, found := duanjuSourceAliases[key]; found {
 		return canonical
+	}
+	if huangdouIsKnownHost(key) {
+		return sourceHuangdou
 	}
 	return strings.TrimSpace(source)
 }
@@ -582,6 +585,9 @@ func (d *Downloader) providerSourceForURL(raw string) string {
 	}
 	if d.isHuangguoAIKnownURL(raw) {
 		return sourceHuangguoAI
+	}
+	if d.isHuangdouKnownURL(raw) {
+		return sourceHuangdou
 	}
 	return ""
 }
