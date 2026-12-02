@@ -96,7 +96,10 @@ void main() {
       if (SourceGroup.fromSources(SourceSite.values).length <= 1) return;
       await tester.tap(find.byKey(const ValueKey('source-switch')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(name).last);
+      final option = find.text(name).last;
+      await tester.ensureVisible(option);
+      await tester.pumpAndSettle();
+      await tester.tap(option);
       await tester.pumpAndSettle();
     }
 
