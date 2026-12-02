@@ -32,8 +32,6 @@ func (d *Downloader) providerBaseURL(source string) string {
 		if configured != "" && huangguoAIIsDeprecatedRoute(configured) {
 			configured = ""
 		}
-	case sourceHuangguoVideo:
-		configured, fallback = d.cfg.HuangguoVideoURL, huangguoVideoBaseURL
 	case sourceHuangdou:
 		configured, fallback = d.cfg.HuangdouURL, huangdouBaseURL
 		if configured != "" && huangdouIsDeprecatedRoute(configured) {
@@ -51,7 +49,7 @@ func (d *Downloader) providerBaseURL(source string) string {
 		if spec, found := duanjuSourceSpecFor(source); found {
 			return d.duanjuBaseURL(spec.ID)
 		}
-		fallback = "https://d2pypzndaqisk.cloudfront.net"
+		return ""
 	}
 	return strings.TrimRight(firstNonEmpty(configured, fallback), "/")
 }
@@ -65,8 +63,6 @@ func providerSourceForURL(raw string) string {
 	switch {
 	case host == "huangguoai.ai" || huangguoAIIsContentHost(host):
 		return sourceHuangguoAI
-	case host == "huangguo.video":
-		return sourceHuangguoVideo
 	case huangdouIsKnownHost(host):
 		return sourceHuangdou
 	case host == "hongguoduanju.com" || host == "www.hongguoduanju.com":
@@ -74,6 +70,8 @@ func providerSourceForURL(raw string) string {
 	case host == "huangju.net" || host == "www.huangju.net" || host == "api.huangju.net":
 		return sourceHuangju
 	case host == "ygdj7.com" || host == "www.ygdj7.com" ||
+		host == "analyze.ukbitjmg.cc" || strings.HasSuffix(host, ".ukbitjmg.cc") ||
+		strings.HasSuffix(host, ".qpvqrlnn.cc") ||
 		host == "analyze.buxefaex.cc" || strings.HasSuffix(host, ".buxefaex.cc") ||
 		strings.HasSuffix(host, ".fzchosdi.cc") ||
 		host == "delta.ygrwdsgt.cc" || host == "yeguodj.com" || host == "www.yeguodj.com":
@@ -134,9 +132,6 @@ func (d *Downloader) resolveProviderMedia(ctx context.Context, task Task) (provi
 	if chapter.Source == "" {
 		chapter.Source = sourceFromDramaID(task.DramaID)
 	}
-	if chapter.Source == sourceCloudFront {
-		return d.resolveLegacyMedia(ctx, task)
-	}
 	if chapter.Source == sourceHuangju {
 		return d.resolveHuangjuMedia(ctx, task)
 	}
@@ -152,7 +147,7 @@ func (d *Downloader) resolveProviderMedia(ctx context.Context, task Task) (provi
 	if strings.HasPrefix(chapter.VideoURL, "hongguo-cenc://") {
 		return d.resolveHongguoMedia(ctx, task)
 	}
-	if chapter.PageURL == "" && (chapter.Source == sourceHuangguoAI || chapter.Source == sourceHuangguoVideo) {
+	if chapter.PageURL == "" && chapter.Source == sourceHuangguoAI {
 		if source, sourceID, valid := splitProviderDramaID(task.DramaID); valid {
 			_, chapters, err := d.GetHuangguoChapters(ctx, source, sourceID)
 			if err != nil {
@@ -187,25 +182,22 @@ func (d *Downloader) resolveProviderMedia(ctx context.Context, task Task) (provi
 			media.Referer = client.host + "/home"
 		}
 	}
-	if chapter.PageURL != "" && (chapter.Source == sourceHuangguoAI || chapter.Source == sourceHuangguoVideo) {
+	if chapter.PageURL != "" && chapter.Source == sourceHuangguoAI {
 		responses := &playbackResponseURLs{}
 		pageContext := context.WithValue(ctx, playbackResponseURLsKey{}, responses)
-		pageURL := chapter.PageURL
 		sourceID := ""
 		episode := chapter.EpisodeString(task.Index)
-		if chapter.Source == sourceHuangguoAI {
-			if _, parsedID, ok := splitProviderDramaID(task.DramaID); ok {
-				sourceID = parsedID
-			}
-			if sourceID == "" {
-				return providerMedia{}, fmt.Errorf("黄果播放页缺少有效剧集 ID")
-			}
-			base := d.huangguoAIContentBaseURL(ctx)
-			pageURL = huangguoAIPlaybackPageURL(base, sourceID, episode)
-			pageContext = context.WithValue(pageContext, providerTextValidatorKey{}, providerTextValidator(func(body, effectiveURL string) error {
-				return validateHuangguoAIPlaybackPage(body, effectiveURL, sourceID, episode)
-			}))
+		if _, parsedID, ok := splitProviderDramaID(task.DramaID); ok {
+			sourceID = parsedID
 		}
+		if sourceID == "" {
+			return providerMedia{}, fmt.Errorf("黄果播放页缺少有效剧集 ID")
+		}
+		base := d.huangguoAIContentBaseURL(ctx)
+		pageURL := huangguoAIPlaybackPageURL(base, sourceID, episode)
+		pageContext = context.WithValue(pageContext, providerTextValidatorKey{}, providerTextValidator(func(body, effectiveURL string) error {
+			return validateHuangguoAIPlaybackPage(body, effectiveURL, sourceID, episode)
+		}))
 		body, err := d.fetchProviderText(pageContext, pageURL, media.Referer)
 		if err != nil {
 			return providerMedia{}, err
@@ -213,19 +205,14 @@ func (d *Downloader) resolveProviderMedia(ctx context.Context, task Task) (provi
 		if actual, ok := responses.values.Load(pageURL); ok {
 			pageURL = actual.(string)
 		}
-		if chapter.Source == sourceHuangguoAI {
-			media.URL = parseAIVideoURL(body, pageURL)
-			media.Referer = pageURL
-			if !isProviderHTTPMediaURL(media.URL) {
-				dynamicMedia, playErr := d.fetchHuangguoAIPlayback(ctx, pageOrigin(pageURL), pageURL, sourceID, episode)
-				if playErr != nil {
-					return providerMedia{}, playErr
-				}
-				media = dynamicMedia
+		media.URL = parseAIVideoURL(body, pageURL)
+		media.Referer = pageURL
+		if !isProviderHTTPMediaURL(media.URL) {
+			dynamicMedia, playErr := d.fetchHuangguoAIPlayback(ctx, pageOrigin(pageURL), pageURL, sourceID, episode)
+			if playErr != nil {
+				return providerMedia{}, playErr
 			}
-		} else {
-			media.URL = parseDataHLS(body, pageURL)
-			media.Referer = pageURL
+			media = dynamicMedia
 		}
 	}
 	if !isProviderHTTPMediaURL(media.URL) {

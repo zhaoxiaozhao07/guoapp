@@ -59,42 +59,12 @@ func (d *Downloader) nativeCoverAddress(ctx context.Context, drama nativeDrama) 
 			}
 			return nativeNormalize(fresh).Cover, nil
 		}
-	case sourceCloudFront:
+	case sourceHuangguoAI:
 		if !rankingSourceID.MatchString(id) {
 			return "", errors.New("无效的黄果剧集 ID")
 		}
-		var raw Drama
-		if err := d.fetchAPI(ctx, "/api/app/playlet/detail/"+url.PathEscape(id), nil, &raw); err != nil {
-			return "", err
-		}
-		if raw.ID != "" && raw.ID != id && raw.ID != drama.ID {
-			return "", errors.New("黄果详情与请求剧集不符")
-		}
-		for _, value := range []any{raw.Cover, raw.CoverURL, raw.CoverURLSnake, raw.Image, raw.ImageURL, raw.ImageURLSnake, raw.Img, raw.Pic, raw.Picture, raw.Poster, raw.Thumb, raw.Thumbnail} {
-			if address := legacyCoverURL(value); address != "" {
-				return address, nil
-			}
-		}
-		return "", errors.New("详情暂未返回海报地址")
-	case sourceHuangguoAI, sourceHuangguoVideo:
 		route := "/video/" + url.PathEscape(id) + "/"
-		if source == sourceHuangguoAI && !rankingSourceID.MatchString(id) {
-			return "", errors.New("无效的黄果剧集 ID")
-		}
-		if source == sourceHuangguoVideo {
-			parts := strings.Split(id, "/")
-			if len(parts) == 1 {
-				parts = []string{"series", id}
-			}
-			if len(parts) != 2 || (parts[0] != "series" && parts[0] != "video") || !rankingSourceID.MatchString(parts[1]) {
-				return "", errors.New("无效的黄果剧集 ID")
-			}
-			route = "/" + parts[0] + "/" + url.PathEscape(parts[1])
-		}
-		base := d.providerBaseURL(source)
-		if source == sourceHuangguoAI {
-			base = d.huangguoAIContentBaseURL(ctx)
-		}
+		base := d.huangguoAIContentBaseURL(ctx)
 		pageURL := strings.TrimRight(base, "/") + route
 		body, err := d.fetchProviderText(ctx, pageURL, d.providerBaseURL(source)+"/")
 		if err != nil {

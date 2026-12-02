@@ -11,7 +11,7 @@ import (
 )
 
 func TestNativeBuildAuthorization(t *testing.T) {
-	for _, source := range []string{sourceHongguo, sourceHuangdou, sourceHuangguoVideo, sourceHuangguoAI, sourceCloudFront, sourceDSD, "unknown"} {
+	for _, source := range []string{sourceHongguo, sourceHuangdou, sourceHuangguoAI, sourceDSD, "huangguo-video", "cloudfront", "unknown"} {
 		allowed := source == sourceHongguo || buildAllSources == "true" && (source == sourceHuangdou || source == sourceHuangguoAI || source == sourceDSD)
 		for _, action := range []string{"catalog", "cached", "sourceStatus", "sourceJob", "cancelSourceJob", "detail", "cover", "resolve", "enqueueDownloads", "localPlayback"} {
 			input := nativeInput{Action: action, Source: source, Drama: nativeDrama{ID: source + ":123", Source: source}}
@@ -41,7 +41,7 @@ func TestNativeBuildAuthorization(t *testing.T) {
 func TestNativeBuildPreservesForeignDownloadRecordsAndRestrictsScheduling(t *testing.T) {
 	manager := downloadTestManager(t)
 	records := []*nativeDownloadRecord{}
-	for index, source := range []string{sourceHongguo, sourceHuangdou, sourceHuangguoVideo, sourceHuangguoAI, sourceCloudFront, sourceDSD} {
+	for index, source := range []string{sourceHongguo, sourceHuangdou, "huangguo-video", sourceHuangguoAI, "cloudfront", sourceDSD} {
 		drama := nativeDrama{ID: source + ":123", Source: source, Title: "合成下载"}
 		record := &nativeDownloadRecord{nativeDownloadJob: nativeDownloadJob{
 			ID: nativeDownloadID(drama.ID, 1), Drama: drama, Index: 1,
@@ -130,9 +130,9 @@ func TestNativeBuildPreservesForeignDownloadRecordsAndRestrictsScheduling(t *tes
 		}
 	}
 	if buildAllSources == "true" {
-		for _, frozen := range []string{sourceHuangguoVideo, sourceCloudFront} {
-			if job := reopened.jobs[nativeDownloadID(frozen+":123", 1)]; job == nil {
-				t.Fatalf("frozen %s download was lost during bulk operations", frozen)
+		for _, retired := range []string{"huangguo-video", "cloudfront"} {
+			if job := reopened.jobs[nativeDownloadID(retired+":123", 1)]; job == nil {
+				t.Fatalf("retired %s download was lost during bulk operations", retired)
 			}
 		}
 	}

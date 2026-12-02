@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"math/bits"
 	"net/http"
 	"strconv"
@@ -25,12 +26,24 @@ func newHongguoCommentNonce() (hongguoCommentNonce, error) {
 }
 
 func signHongguoCommentRequest(request *http.Request, nonce hongguoCommentNonce, now time.Time) {
+	signHongguoWithParams(request, nil, nonce, now, "3019", "6.8.1.32", true)
+}
+
+func signHongguoWithParams(request *http.Request, body []byte, nonce hongguoCommentNonce, now time.Time, appID, version string, stubEmpty bool) {
 	stamp := uint32(now.Unix())
 	query := request.URL.RawQuery
 	head2, head3 := (nonce[0]%7+1)<<5, 0xe0|nonce[1]&15
 	seed := make([]byte, 20)
 	hash := md5.Sum([]byte(query))
 	copy(seed, hash[:4])
+	var bodyMD5 [16]byte
+	if body != nil {
+		bodyMD5 = md5.Sum(body)
+		copy(seed[4:8], bodyMD5[:4])
+		request.Header.Set("X-SS-STUB", fmt.Sprintf("%X", bodyMD5))
+	} else if stubEmpty {
+		request.Header.Set("X-SS-STUB", "")
+	}
 	copy(seed[12:16], []byte{0, 1, 7, 4})
 	binary.BigEndian.PutUint32(seed[16:], stamp)
 	key := [8]byte{0x4a, 0, 0x16, head3, 0x47, 0x6c, 0, head2}
@@ -56,9 +69,8 @@ func signHongguoCommentRequest(request *http.Request, nonce hongguoCommentNonce,
 	request.Header.Set("X-Gorgon", hex.EncodeToString(append([]byte{0x84, 4, head2, head3, 0, 0}, seed...)))
 	request.Header.Set("X-Khronos", strconv.FormatUint(uint64(stamp), 10))
 	request.Header.Set("X-SS-Req-Ticket", strconv.FormatInt(now.UnixMilli(), 10))
-	request.Header.Set("X-SS-STUB", "")
-	request.Header.Set("X-Argus", hongguoCommentArgus(query, stamp, nonce))
-	request.Header.Set("X-Ladon", hongguoCommentLadon(request.URL.Query().Get("aid"), stamp, nonce[2:6]))
+	request.Header.Set("X-Argus", hongguoArgus(query, bodyMD5[:], stamp, nonce, appID, version))
+	request.Header.Set("X-Ladon", hongguoLadon(request.URL.Query().Get("aid"), appID, stamp, nonce[2:6]))
 }
 
 func hongguoCommentPad(data []byte) []byte {
@@ -71,6 +83,10 @@ func hongguoCommentPad(data []byte) []byte {
 }
 
 func hongguoCommentLadon(aid string, timestamp uint32, prefix []byte) string {
+	return hongguoLadon(aid, "3019", timestamp, prefix)
+}
+
+func hongguoLadon(aid, appID string, timestamp uint32, prefix []byte) string {
 	hash := md5.Sum(append(append([]byte(nil), prefix...), aid...))
 	digest := []byte(hex.EncodeToString(hash[:]))
 	left, right := binary.LittleEndian.Uint64(digest), binary.LittleEndian.Uint64(digest[8:])
@@ -83,7 +99,7 @@ func hongguoCommentLadon(aid string, timestamp uint32, prefix []byte) string {
 		left = mixed ^ bits.RotateLeft64(left, 3)
 		right, queue = queue[0], queue[1:]
 	}
-	data := hongguoCommentPad([]byte(strconv.FormatUint(uint64(timestamp), 10) + "-1611921764-3019"))
+	data := hongguoCommentPad([]byte(strconv.FormatUint(uint64(timestamp), 10) + "-1611921764-" + appID))
 	for offset := 0; offset < len(data); offset += 16 {
 		left, right := binary.LittleEndian.Uint64(data[offset:]), binary.LittleEndian.Uint64(data[offset+8:])
 		for _, key := range keys {
@@ -97,6 +113,10 @@ func hongguoCommentLadon(aid string, timestamp uint32, prefix []byte) string {
 }
 
 func hongguoCommentArgus(query string, timestamp uint32, nonce hongguoCommentNonce) string {
+	return hongguoArgus(query, make([]byte, 16), timestamp, nonce, "3019", "6.8.1.32")
+}
+
+func hongguoArgus(query string, bodyDigest []byte, timestamp uint32, nonce hongguoCommentNonce, appID, version string) string {
 	key, _ := hex.DecodeString("ac1adaae95a7af94a5114ab3b3a97dd80050aa0a39314c40528caec95256c28c")
 	var message []byte
 	varint := func(field, value uint64) {
@@ -111,14 +131,17 @@ func hongguoCommentArgus(query string, timestamp uint32, nonce hongguoCommentNon
 	varint(1, 0x20200929*2)
 	varint(2, 2)
 	varint(3, uint64(binary.LittleEndian.Uint32(nonce[6:10])))
-	bytesField(4, []byte("3019"))
+	bytesField(4, []byte(appID))
 	bytesField(6, []byte("1611921764"))
-	bytesField(7, []byte("6.8.1.32"))
+	bytesField(7, []byte(version))
 	bytesField(8, []byte("v04.07.01-ml-android"))
 	varint(9, 135135744)
 	bytesField(10, make([]byte, 8))
 	varint(12, uint64(timestamp)*2)
-	bodyHash, queryHash := hongguoSM3(make([]byte, 16)), hongguoSM3([]byte(query))
+	if len(bodyDigest) == 0 {
+		bodyDigest = make([]byte, 16)
+	}
+	bodyHash, queryHash := hongguoSM3(bodyDigest), hongguoSM3([]byte(query))
 	bytesField(13, bodyHash[:6])
 	bytesField(14, queryHash[:6])
 	nested := []byte{8, 2 + (nonce[10]%49)*2}

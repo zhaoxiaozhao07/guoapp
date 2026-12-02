@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
+	"time"
 )
 
 func (d *Downloader) fetchDuanjuCategories(ctx context.Context, source string) ([]nativeCategory, error) {
@@ -115,6 +117,8 @@ func (d *Downloader) resolveDuanjuMedia(ctx context.Context, task Task) (provide
 		return d.resolveHeguoMedia(ctx, task)
 	case sourceNiuguo:
 		return d.resolveNiuguoMedia(ctx, task)
+	case sourceFaguo:
+		return d.resolveFaguoMedia(ctx, task)
 	}
 	base := d.duanjuBaseURL(source)
 	if base == "" {
@@ -158,7 +162,9 @@ func duanjuLooksLikeMedia(address string) bool {
 }
 
 func (d *Downloader) resolveDuanjuWebPage(ctx context.Context, source, pageURL, referer string) (providerMedia, error) {
-	body, err := d.fetchProviderText(ctx, pageURL, referer)
+	pageCtx := context.WithValue(ctx, providerTextUserAgentKey{}, duanjuUserAgent)
+	pageCtx = context.WithValue(pageCtx, providerTextAcceptKey{}, providerHTMLAcceptHeader)
+	body, err := d.fetchProviderText(pageCtx, pageURL, referer)
 	if err != nil {
 		return providerMedia{}, err
 	}
@@ -167,6 +173,183 @@ func (d *Downloader) resolveDuanjuWebPage(ctx context.Context, source, pageURL, 
 		return providerMedia{}, fmt.Errorf("%s未返回有效播放地址，请刷新章节后重试", duanjuSourceName(source))
 	}
 	return providerMedia{URL: address, Referer: pageURL}, nil
+}
+
+func (d *Downloader) rememberFaguoEpisodeRoutes(chapterID string, routes []string) {
+	if chapterID == "" || len(routes) == 0 {
+		return
+	}
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	if d.faguoEpisodeRoutes == nil || len(d.faguoEpisodeRoutes) >= 4000 {
+		d.faguoEpisodeRoutes = map[string][]string{}
+	}
+	d.faguoEpisodeRoutes[chapterID] = append([]string(nil), routes...)
+}
+
+func (d *Downloader) faguoEpisodeRoutesFor(chapterID string) []string {
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	return append([]string(nil), d.faguoEpisodeRoutes[chapterID]...)
+}
+
+func (d *Downloader) rememberFaguoPreferredLine(sourceID string, line int) {
+	if sourceID == "" || line < 1 {
+		return
+	}
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	if d.faguoPreferredLine == nil || len(d.faguoPreferredLine) >= 512 {
+		d.faguoPreferredLine = map[string]int{}
+	}
+	d.faguoPreferredLine[sourceID] = line
+}
+
+func (d *Downloader) faguoPreferredLineFor(sourceID string) int {
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	return d.faguoPreferredLine[sourceID]
+}
+
+func (d *Downloader) markFaguoBadMediaHost(rawURL string) {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Hostname() == "" {
+		return
+	}
+	host := strings.ToLower(parsed.Hostname())
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	if d.faguoBadMediaHosts == nil || len(d.faguoBadMediaHosts) >= 128 {
+		d.faguoBadMediaHosts = map[string]time.Time{}
+	}
+	d.faguoBadMediaHosts[host] = time.Now().Add(10 * time.Minute)
+}
+
+func (d *Downloader) isFaguoBadMediaHost(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	until, found := d.faguoBadMediaHosts[host]
+	return found && time.Now().Before(until)
+}
+
+func (d *Downloader) resolveFaguoMedia(ctx context.Context, task Task) (providerMedia, error) {
+	base := d.duanjuBaseURL(sourceFaguo)
+	if base == "" {
+		return providerMedia{}, errors.New("站源地址不可用")
+	}
+	name := duanjuSourceName(sourceFaguo)
+	referer := firstNonEmpty(task.Chapter.Referer, base+"/")
+	_, sourceID, _ := splitProviderDramaID(task.DramaID)
+	candidates := d.faguoEpisodeRoutesFor(task.Chapter.ID)
+	addUnique := func(list []string, item string) []string {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			return list
+		}
+		for _, existing := range list {
+			if existing == item {
+				return list
+			}
+		}
+		return append(list, item)
+	}
+	if pageURL := strings.TrimSpace(task.Chapter.PageURL); pageURL != "" {
+		candidates = addUnique(candidates, pageURL)
+	}
+	if videoURL := strings.TrimSpace(task.Chapter.VideoURL); videoURL != "" && !duanjuLooksLikeMedia(videoURL) {
+		candidates = addUnique(candidates, videoURL)
+	}
+	if len(candidates) == 0 && sourceID != "" {
+		if _, _, err := d.fetchMaccmsDetail(ctx, sourceFaguo, sourceID); err == nil {
+			candidates = d.faguoEpisodeRoutesFor(task.Chapter.ID)
+		}
+	}
+	if preferred := d.faguoPreferredLineFor(sourceID); preferred > 0 && len(candidates) > 1 {
+		reordered := make([]string, 0, len(candidates))
+		for _, candidate := range candidates {
+			if _, line, _, ok := faguoRouteFromURL(candidate); ok && line == preferred {
+				reordered = append(reordered, candidate)
+			}
+		}
+		for _, candidate := range candidates {
+			reordered = addUnique(reordered, candidate)
+		}
+		candidates = reordered
+	}
+
+	tried := map[string]bool{}
+	var deferred []providerMedia
+	var deferredLines []int
+	var lastErr error
+	tryPages := func(pages []string) (providerMedia, bool) {
+		for index, pageURL := range pages {
+			if tried[pageURL] {
+				continue
+			}
+			tried[pageURL] = true
+			if ctx.Err() != nil {
+				lastErr = ctx.Err()
+				return providerMedia{}, false
+			}
+			resolved, err := d.resolveDuanjuWebPage(ctx, sourceFaguo, pageURL, referer)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			_, line, _, _ := faguoRouteFromURL(pageURL)
+			if d.isFaguoBadMediaHost(resolved.URL) && index+1 < len(pages) {
+				deferred = append(deferred, resolved)
+				deferredLines = append(deferredLines, line)
+				continue
+			}
+			prepared, err := d.prepareWebProviderMedia(ctx, resolved, name)
+			if err == nil {
+				if line > 0 {
+					d.rememberFaguoPreferredLine(sourceID, line)
+				}
+				return prepared, true
+			}
+			lastErr = err
+			d.markFaguoBadMediaHost(resolved.URL)
+		}
+		return providerMedia{}, false
+	}
+
+	if prepared, ok := tryPages(candidates); ok {
+		return prepared, nil
+	}
+	if len(candidates) <= 1 && sourceID != "" && ctx.Err() == nil {
+		if _, _, err := d.fetchMaccmsDetail(ctx, sourceFaguo, sourceID); err == nil {
+			if refreshed := d.faguoEpisodeRoutesFor(task.Chapter.ID); len(refreshed) > 0 {
+				if prepared, ok := tryPages(refreshed); ok {
+					return prepared, nil
+				}
+			}
+		}
+	}
+	for index, candidate := range deferred {
+		if ctx.Err() != nil {
+			lastErr = ctx.Err()
+			break
+		}
+		prepared, err := d.prepareWebProviderMedia(ctx, candidate, name)
+		if err == nil {
+			if deferredLines[index] > 0 {
+				d.rememberFaguoPreferredLine(sourceID, deferredLines[index])
+			}
+			return prepared, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("%s未返回有效播放地址，请刷新章节后重试", name)
+	}
+	return providerMedia{}, lastErr
 }
 
 func (d *Downloader) duanjuSourceProbe(ctx context.Context, source string) (string, error) {

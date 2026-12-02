@@ -70,10 +70,13 @@ func TestProviderSourceParsesTextFixturesAndRejectsMismatchedIdentity(t *testing
 }
 
 func TestYeguoDomainAliasesAndDefaultEndpoint(t *testing.T) {
-	if got := (&Downloader{cfg: defaultConfig()}).providerBaseURL(sourceYeguo); got != "https://analyze.buxefaex.cc" {
+	if got := (&Downloader{cfg: defaultConfig()}).providerBaseURL(sourceYeguo); got != "https://analyze.ukbitjmg.cc" {
 		t.Fatalf("unexpected default yeguo endpoint: %s", got)
 	}
 	for _, address := range []string{
+		"https://analyze.ukbitjmg.cc/",
+		"https://d52bf5.ukbitjmg.cc/drama/video/1/",
+		"https://d42c15.qpvqrlnn.cc/drama/video/1/",
 		"https://analyze.buxefaex.cc/",
 		"https://some-line.buxefaex.cc/drama/video/1/",
 		"https://some-backup.fzchosdi.cc/drama/video/1/",
@@ -86,6 +89,7 @@ func TestYeguoDomainAliasesAndDefaultEndpoint(t *testing.T) {
 		}
 	}
 	for _, alias := range []string{
+		"analyze.ukbitjmg.cc",
 		"analyze.buxefaex.cc",
 		"delta.ygrwdsgt.cc",
 		"yeguodj.com",
@@ -113,6 +117,16 @@ backupLine = Vx.map(Vx.range(1, 3), function () { return location.protocol + '//
 		if !found {
 			t.Fatalf("transit discovery missed %s in %v", site, sites)
 		}
+	}
+
+	modernEncoded := base64.StdEncoding.EncodeToString([]byte(`<script>
+lineAry = ["https:\/\/d52bf5.ukbitjmg.cc","https:\/\/0acd14.ukbitjmg.cc"];
+backupLine = ["https:\/\/d42c15.future-domain.cc","https:\/\/x.com"];
+</script>`))
+	modern := yeguoTransitSites(`<script>document.write(Base64.decode("` + modernEncoded + `"));</script>`)
+	wantModern := []string{"https://d52bf5.ukbitjmg.cc", "https://0acd14.ukbitjmg.cc", "https://d42c15.future-domain.cc"}
+	if !reflect.DeepEqual(modern, wantModern) {
+		t.Fatalf("modern transit discovery mismatch: got=%v want=%v", modern, wantModern)
 	}
 }
 

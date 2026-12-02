@@ -109,9 +109,6 @@ func (limiter *requestLimiter) acquire(ctx context.Context, request *http.Reques
 	source := providerSourceForURL(request.URL.String())
 	if source == "" {
 		source = host
-		if strings.HasSuffix(host, ".cloudfront.net") {
-			source = "cloudfront"
-		}
 	}
 	limiter.mu.Lock()
 	if !background {

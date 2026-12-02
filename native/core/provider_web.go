@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,7 +14,10 @@ import (
 )
 
 type providerTextUserAgentKey struct{}
+type providerTextAcceptKey struct{}
 type providerTextNoCacheKey struct{}
+
+const providerHTMLAcceptHeader = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 
 var webProviderNumericID = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 
@@ -93,6 +97,9 @@ func (d *Downloader) fetchProviderPage(ctx context.Context, address, referer, ag
 	if agent != "" {
 		ctx = context.WithValue(ctx, providerTextUserAgentKey{}, agent)
 	}
+	if accept, _ := ctx.Value(providerTextAcceptKey{}).(string); accept == "" {
+		ctx = context.WithValue(ctx, providerTextAcceptKey{}, providerHTMLAcceptHeader)
+	}
 	body, err := d.fetchProviderText(ctx, address, referer)
 	if err != nil {
 		return nil, "", err
@@ -128,4 +135,25 @@ func (d *Downloader) prepareWebProviderMedia(ctx context.Context, media provider
 		}
 	}
 	return media, nil
+}
+
+func pkcs7Pad(src []byte, blockSize int) []byte {
+	pad := blockSize - len(src)%blockSize
+	return append(src, bytes.Repeat([]byte{byte(pad)}, pad)...)
+}
+
+func pkcs7Unpad(src []byte, blockSize int) ([]byte, error) {
+	if len(src) == 0 || len(src)%blockSize != 0 {
+		return nil, errors.New("invalid pkcs7 length")
+	}
+	pad := int(src[len(src)-1])
+	if pad == 0 || pad > blockSize || pad > len(src) {
+		return nil, errors.New("invalid pkcs7 padding")
+	}
+	for _, v := range src[len(src)-pad:] {
+		if int(v) != pad {
+			return nil, errors.New("invalid pkcs7 padding bytes")
+		}
+	}
+	return src[:len(src)-pad], nil
 }

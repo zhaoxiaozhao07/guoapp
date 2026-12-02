@@ -93,9 +93,6 @@ func (engine *nativeEngine) nativeCached(source string) nativeCatalogResult {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	items := append([]nativeDrama{}, engine.catalogs[source]...)
-	for index := range items {
-		items[index].Cover = repairLegacyCoverURL(items[index])
-	}
 	state, found := engine.catalogStates[source]
 	age := time.Since(state.UpdatedAt)
 	result := nativeCatalogResult{

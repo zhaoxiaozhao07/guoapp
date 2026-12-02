@@ -29,13 +29,13 @@ func duanjuFixtureDownloader(t *testing.T, handler http.HandlerFunc) (*Downloade
 }
 
 func TestDuanjuRegistryKeepsDistinctIdentitiesFromExistingSources(t *testing.T) {
-	existing := []string{sourceHongguo, sourceHuangdou, sourceHuangju, sourceYeguo, sourceHuangguoAI, sourceHuangguoVideo, sourceCloudFront}
+	existing := []string{sourceHongguo, sourceHuangdou, sourceHuangju, sourceYeguo, sourceHuangguoAI, sourceDSD}
 	seen := map[string]bool{}
 	for _, source := range existing {
 		seen[source] = true
 	}
-	if len(duanjuProviderCatalog) != 9 {
-		t.Fatalf("duanju catalog should register 12 sources, got %d", len(duanjuProviderCatalog))
+	if len(duanjuProviderCatalog) != 11 {
+		t.Fatalf("duanju catalog should register 11 sources, got %d", len(duanjuProviderCatalog))
 	}
 	for _, spec := range duanjuProviderCatalog {
 		if seen[spec.ID] {
@@ -303,7 +303,7 @@ func TestDuanjuHeguoParsesNextDataWrappedResponses(t *testing.T) {
 }
 
 func TestDuanjuSearchSupportMatchesReferenceScripts(t *testing.T) {
-	supported := []string{sourceYaguo, sourceMaoguo, sourceFanguo, sourceHeguo, sourceXingguo, sourceHuaguo, sourcePiguo, sourceWuguo}
+	supported := []string{sourceYaguo, sourceMaoguo, sourceFanguo, sourceGuanguo, sourceHeguo, sourceXingguo, sourceHuaguo, sourceFaguo, sourcePiguo, sourceWuguo}
 	for _, source := range supported {
 		if !duanjuSupportsSearch(source) {
 			t.Fatalf("%s should support online search", source)
@@ -318,7 +318,7 @@ func TestDuanjuSearchSupportMatchesReferenceScripts(t *testing.T) {
 	if duanjuSupportsSearch(sourceHongguo) {
 		t.Fatal("duanju search support leaked onto an existing source")
 	}
-	for _, source := range []string{sourceYaguo, sourceHuaguo, sourcePiguo, sourceWuguo} {
+	for _, source := range []string{sourceYaguo, sourceGuanguo, sourceHuaguo, sourceFaguo, sourcePiguo, sourceWuguo} {
 		if !duanjuSupportsPaging(source) {
 			t.Fatalf("%s should support paging", source)
 		}
@@ -552,5 +552,86 @@ func TestDuanjuPlainTextStripsSearchHighlightMarkup(t *testing.T) {
 		if got := duanjuPlainText(input); got != want {
 			t.Fatalf("plain %q => %q, want %q", input, got, want)
 		}
+	}
+}
+
+func TestDuanjuGuanguoVersionAndClaritySelection(t *testing.T) {
+	query := guanguoQuery(nil)
+	if query.Get("version_code") != "1600" || query.Get("version_name") != "1.6.0" {
+		t.Fatalf("unexpected guanguo version params: %s", query.Encode())
+	}
+	best := guanguoEpisodeURL(map[string]any{
+		"videoClarityList": []any{
+			map[string]any{"name": "720P", "url": "https://cdn.example.test/720.mp4"},
+			map[string]any{"name": "1080P", "url": "https://cdn.example.test/1080.mp4"},
+		},
+	})
+	if best != "https://cdn.example.test/1080.mp4" {
+		t.Fatalf("guanguo failed to choose highest named clarity: %q", best)
+	}
+	fallback := guanguoEpisodeURL(map[string]any{
+		"playSetting": `{"high":"https://cdn.example.test/high.mp4","super":"https://cdn.example.test/super.mp4"}`,
+	})
+	if fallback != "https://cdn.example.test/super.mp4" {
+		t.Fatalf("guanguo playSetting fallback failed: %q", fallback)
+	}
+	var gotBody map[string]any
+	d, server := duanjuFixtureDownloader(t, func(writer http.ResponseWriter, request *http.Request) {
+		raw, _ := io.ReadAll(request.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"data":[{"oneId":"101","title":"总裁样本"}]}`))
+	})
+	d.providerHosts[sourceGuanguo] = server.URL
+	found, err := d.searchGuanguo(context.Background(), "总裁")
+	if err != nil || len(found) != 1 || found[0].ID != "guanguo:101" {
+		t.Fatalf("guanguo search failed: %+v %v", found, err)
+	}
+	if gotBody["searchWord"] != "总裁" || gotBody["audience"] != nil || gotBody["subject"] != nil {
+		t.Fatalf("guanguo search sent filter fields that mask searchWord: %+v", gotBody)
+	}
+}
+
+func TestDuanjuFaguoGroupsRoutesAndFailsOver(t *testing.T) {
+	var serverURL string
+	d, server := duanjuFixtureDownloader(t, func(writer http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/xzyxvd/435105.html":
+			if !strings.Contains(request.Header.Get("Accept"), "text/html") {
+				t.Errorf("faguo detail missing html accept header: %q", request.Header.Get("Accept"))
+			}
+			writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = writer.Write([]byte(`<html><head><title>发果样本 - 168短剧</title></head><body>
+			<ul><li><a href="/xzyxvp/435105n1m1.html">第1集</a></li><li><a href="/xzyxvp/435105n1m2.html">第2集</a></li></ul>
+			<ul><li><a href="/xzyxvp/435105n2m1.html">第1集</a></li><li><a href="/xzyxvp/435105n2m2.html">第2集</a></li></ul>
+			<a href="/xzyxvp/999999n1m1.html">其它推荐</a></body></html>`))
+		case "/xzyxvp/435105n1m1.html":
+			writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = writer.Write([]byte(`<script>var player_aaaa={"url":"` + serverURL + `/bad/index.m3u8"}</script>`))
+		case "/xzyxvp/435105n2m1.html":
+			writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = writer.Write([]byte(`<script>var player_aaaa={"url":"` + serverURL + `/good/index.m3u8"}</script>`))
+		case "/bad/index.m3u8":
+			writer.WriteHeader(444)
+		case "/good/index.m3u8":
+			writer.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+			_, _ = writer.Write([]byte("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg.ts\n#EXT-X-ENDLIST\n"))
+		default:
+			http.NotFound(writer, request)
+		}
+	})
+	serverURL = server.URL
+	d.providerHosts[sourceFaguo] = server.URL
+
+	drama, chapters, err := d.fetchMaccmsDetail(context.Background(), sourceFaguo, "435105")
+	if err != nil || drama.ID != "faguo:435105" || len(chapters) != 2 {
+		t.Fatalf("faguo detail did not deduplicate lines: drama=%+v chapters=%+v err=%v", drama, chapters, err)
+	}
+	media, err := d.resolveDuanjuMedia(context.Background(), Task{DramaID: drama.ID, Chapter: chapters[0], Index: 1})
+	if err != nil || !strings.HasSuffix(media.URL, "/good/index.m3u8") {
+		t.Fatalf("faguo failover to healthy line failed: media=%+v err=%v", media, err)
+	}
+	if d.faguoPreferredLineFor("435105") != 2 {
+		t.Fatalf("faguo did not remember healthy line 2: %d", d.faguoPreferredLineFor("435105"))
 	}
 }

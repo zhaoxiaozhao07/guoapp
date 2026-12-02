@@ -491,4 +491,74 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     }
   });
+
+  testWidgets(
+    'desktop playback continues and auto-advances when unfocused, pausing only when hidden',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        final repository = RouteRepository();
+        final player = ScriptedPlayer();
+        await mount(tester, repository, player, size: const Size(1280, 720));
+        expect(player.state.playing, isTrue);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await settleOperations(tester);
+        expect(player.state.playing, isTrue);
+
+        player.finishEpisode();
+        await settleOperations(tester);
+        expect(repository.requestedEpisodes, [1, 2]);
+        expect(player.state.playing, isTrue);
+        expect(player.played.last, isTrue);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        await settleOperations(tester);
+        expect(player.state.playing, isFalse);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await settleOperations(tester);
+        await unmount(tester, player);
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
+  testWidgets('mobile playback still pauses when inactive outside PiP', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(AppDevice.channel, (call) async {
+      if (call.method == 'pictureInPictureStatus') {
+        return {'supported': false, 'active': false};
+      }
+      return null;
+    });
+    try {
+      final repository = RouteRepository();
+      final player = ScriptedPlayer();
+      await mount(tester, repository, player, size: const Size(390, 844));
+      expect(player.state.playing, isTrue);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await settleOperations(tester);
+      expect(player.state.playing, isFalse);
+
+      await unmount(tester, player);
+    } finally {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      messenger.setMockMethodCallHandler(AppDevice.channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 }

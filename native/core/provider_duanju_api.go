@@ -262,8 +262,8 @@ func guanguoClientInfo() string {
 
 func guanguoQuery(values url.Values) url.Values {
 	query := url.Values{
-		"version_code":       {"1500"},
-		"version_name":       {"1.5.0"},
+		"version_code":       {"1600"},
+		"version_name":       {"1.6.0"},
 		"device_name":        {"Pixel 8 Pro"},
 		"device_type":        {"phone"},
 		"is_first_day":       {"true"},
@@ -351,7 +351,7 @@ func (d *Downloader) fetchGuanguoCatalogPage(ctx context.Context, page int, cate
 			items = append(items, drama)
 		}
 	}
-	return items, len(items) >= 30, nil
+	return items, len(items) >= 10, nil
 }
 
 func (d *Downloader) fetchGuanguoDetail(ctx context.Context, sourceID string) (Drama, []Chapter, error) {
@@ -434,24 +434,67 @@ func guanguoEpisodeURL(node map[string]any) string {
 		if address == "" {
 			continue
 		}
-		quality := duanjuFindInt(clarity, "clarity", "quality", "definition")
+		quality := guanguoClarityRank(clarity)
 		if quality > bestQuality {
 			best, bestQuality = address, quality
 		}
 	}
-	return best
+	if best != "" {
+		return best
+	}
+	var setting map[string]any
+	switch raw := node["playSetting"].(type) {
+	case map[string]any:
+		setting = raw
+	case string:
+		_ = json.Unmarshal([]byte(raw), &setting)
+	}
+	if setting != nil {
+		if address := duanjuFindString(setting, "super", "high", "normal"); address != "" {
+			return address
+		}
+	}
+	return ""
+}
+
+func guanguoClarityRank(clarity map[string]any) int {
+	if quality := duanjuFindInt(clarity, "clarity", "quality", "definition"); quality > 0 {
+		return quality
+	}
+	label := strings.ToLower(duanjuFindString(clarity, "name", "clarityName", "title"))
+	var digits strings.Builder
+	for _, r := range label {
+		if r >= '0' && r <= '9' {
+			digits.WriteRune(r)
+		} else if digits.Len() > 0 {
+			break
+		}
+	}
+	if digits.Len() > 0 {
+		if value, err := strconv.Atoi(digits.String()); err == nil && value > 0 {
+			return value
+		}
+	}
+	switch {
+	case strings.Contains(label, "蓝光") || strings.Contains(label, "4k"):
+		return 2160
+	case strings.Contains(label, "超清"):
+		return 1080
+	case strings.Contains(label, "高清"):
+		return 720
+	case strings.Contains(label, "标清"):
+		return 480
+	}
+	return 0
 }
 
 func (d *Downloader) searchGuanguo(ctx context.Context, query string) ([]Drama, error) {
 	base := d.duanjuBaseURL(sourceGuanguo)
 	address := base + "/drama/home/search?" + guanguoQuery(nil).Encode()
 	payload, err := json.Marshal(map[string]any{
-		"audience":   "全部",
-		"order":      "最新",
 		"page":       1,
 		"pageSize":   30,
 		"searchWord": query,
-		"subject":    "",
 	})
 	if err != nil {
 		return nil, err

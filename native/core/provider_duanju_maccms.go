@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -27,6 +28,8 @@ type maccmsSourceProfile struct {
 }
 
 var maccmsEpisodeLink = regexp.MustCompile(`(?i)/(?:vod/)?play/|/vodplay/|/drama-play|episode_id=`)
+
+var faguoEpisodeLink = regexp.MustCompile(`(?i)/xzyxvp/([0-9]+)n([0-9]+)m([0-9]+)\.html`)
 
 var maccmsDetailLink = regexp.MustCompile(`(?i)/(?:index\.php/vod/)?(?:detail|vod|show|view|movie|drama|zywview|xzyxvd)/`)
 
@@ -259,7 +262,7 @@ func maccmsAnchorCards(document *html.Node) []*html.Node {
 var maccmsCardClasses = []string{
 	"col-lg-2", "col-xl-2", "module-item", "module-poster-item", "public-list-box",
 	"videoBox", "detail-list-item", "col-md-6", "col-6", "listItem", "FeaturedList_featuredItem",
-	"BrowseList_listItem", "SecondList_secondListItem", "vodlist__item", "v_list",
+	"BrowseList_listItem", "SecondList_secondListItem", "vodlist__item", "vodlist__box", "v_list",
 	"entry-wrapper", "TagBookList_tagItem",
 }
 
@@ -307,10 +310,14 @@ func (d *Downloader) fetchMaccmsCatalogPage(ctx context.Context, source string, 
 		}
 	case sourceFaguo:
 		class := strings.TrimSpace(category)
+		class = strings.TrimPrefix(strings.TrimPrefix(class, "/"), "xzyxvs/")
+		class = strings.TrimSuffix(class, ".html")
 		if class == "" {
-			address = fmt.Sprintf("%s/xzyxvt/%dzmn.html", base, page)
-		} else if strings.Contains(class, "zmn") {
-			address = base + strings.SplitN(class, "zmn", 2)[0] + strconv.Itoa(page) + "zmn.html"
+			class = "duanjuspsxdqlxzmn"
+		}
+		if strings.Contains(class, "zmn") {
+			prefix := strings.SplitN(class, "zmn", 2)[0]
+			address = fmt.Sprintf("%s/xzyxvs/%s%dzmn.html", base, prefix, page)
 		} else {
 			return nil, false, errors.New("发果分类无效")
 		}
@@ -360,11 +367,6 @@ func (d *Downloader) fetchMaccmsDetail(ctx context.Context, source, sourceID str
 			lastErr = err
 			continue
 		}
-		episodes := maccmsEpisodesFromDocument(document)
-		if len(episodes) == 0 {
-			lastErr = errors.New("未解析到分集列表")
-			continue
-		}
 		drama := Drama{
 			ID:          providerDramaID(source, sourceID),
 			Source:      source,
@@ -376,13 +378,23 @@ func (d *Downloader) fetchMaccmsDetail(ctx context.Context, source, sourceID str
 			ChannelName: duanjuSourceName(source),
 		}
 		var chapters []Chapter
-		for index, episode := range episodes {
-			number := duanjuEpisodeNumber(firstNonEmpty(episode.Title, episode.Key), index+1)
-			link := duanjuAbsolute(base, episode.URL)
-			if link == "" {
+		if source == sourceFaguo {
+			chapters = d.faguoChaptersFromDocument(document, base, sourceID)
+		}
+		if len(chapters) == 0 {
+			episodes := maccmsEpisodesFromDocument(document)
+			if len(episodes) == 0 {
+				lastErr = errors.New("未解析到分集列表")
 				continue
 			}
-			chapters = append(chapters, duanjuChapter(source, sourceID, number, episode.Title, link, link, base+"/"))
+			for index, episode := range episodes {
+				number := duanjuEpisodeNumber(firstNonEmpty(episode.Title, episode.Key), index+1)
+				link := duanjuAbsolute(base, episode.URL)
+				if link == "" {
+					continue
+				}
+				chapters = append(chapters, duanjuChapter(source, sourceID, number, episode.Title, link, link, base+"/"))
+			}
 		}
 		if len(chapters) == 0 {
 			lastErr = errors.New("未解析到可播放分集")
@@ -630,4 +642,92 @@ func maccmsDecodeUnicode(value string) string {
 		}
 		return match
 	})
+}
+
+type faguoEpisodeRoute struct {
+	line int
+	url  string
+}
+
+func faguoRouteFromURL(raw string) (vodID string, line, episode int, ok bool) {
+	matches := faguoEpisodeLink.FindStringSubmatch(raw)
+	if len(matches) != 4 {
+		return "", 0, 0, false
+	}
+	lineNum, lineErr := strconv.Atoi(matches[2])
+	epNum, epErr := strconv.Atoi(matches[3])
+	if lineErr != nil || epErr != nil || lineNum < 1 || epNum < 1 || epNum > 100000 {
+		return "", 0, 0, false
+	}
+	return matches[1], lineNum, epNum, true
+}
+
+func (d *Downloader) faguoChaptersFromDocument(document *html.Node, base, sourceID string) []Chapter {
+	type episodeBucket struct {
+		title  string
+		routes []faguoEpisodeRoute
+		lines  map[int]bool
+	}
+	buckets := map[int]*episodeBucket{}
+	for _, anchor := range providerHTMLNodes(document, func(node *html.Node) bool { return node.Data == "a" }) {
+		href := strings.TrimSpace(providerHTMLAttr(anchor, "href"))
+		if href == "" {
+			continue
+		}
+		vodID, line, ep, ok := faguoRouteFromURL(href)
+		if !ok || (sourceID != "" && vodID != sourceID) {
+			continue
+		}
+		title := strings.TrimSpace(providerHTMLText(anchor))
+		if strings.Contains(title, "APP") || strings.Contains(title, "下载") {
+			continue
+		}
+		fullURL := duanjuAbsolute(base, href)
+		if fullURL == "" {
+			continue
+		}
+		bucket := buckets[ep]
+		if bucket == nil {
+			bucket = &episodeBucket{lines: map[int]bool{}}
+			buckets[ep] = bucket
+		}
+		if bucket.title == "" && title != "" {
+			bucket.title = title
+		}
+		if !bucket.lines[line] {
+			bucket.lines[line] = true
+			bucket.routes = append(bucket.routes, faguoEpisodeRoute{line: line, url: fullURL})
+		}
+	}
+	if len(buckets) == 0 {
+		return nil
+	}
+	numbers := make([]int, 0, len(buckets))
+	for ep := range buckets {
+		numbers = append(numbers, ep)
+	}
+	sort.Ints(numbers)
+	preferred := d.faguoPreferredLineFor(sourceID)
+	chapters := make([]Chapter, 0, len(numbers))
+	for _, ep := range numbers {
+		bucket := buckets[ep]
+		sort.SliceStable(bucket.routes, func(i, j int) bool {
+			if preferred > 0 {
+				leftPref := bucket.routes[i].line == preferred
+				rightPref := bucket.routes[j].line == preferred
+				if leftPref != rightPref {
+					return leftPref
+				}
+			}
+			return bucket.routes[i].line < bucket.routes[j].line
+		})
+		urls := make([]string, 0, len(bucket.routes))
+		for _, route := range bucket.routes {
+			urls = append(urls, route.url)
+		}
+		chapter := duanjuChapter(sourceFaguo, sourceID, ep, bucket.title, urls[0], urls[0], base+"/")
+		d.rememberFaguoEpisodeRoutes(chapter.ID, urls)
+		chapters = append(chapters, chapter)
+	}
+	return chapters
 }

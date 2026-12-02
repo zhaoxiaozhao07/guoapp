@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"sort"
@@ -15,10 +17,11 @@ import (
 )
 
 const (
-	hongguoSearchTimeout      = 40 * time.Second
-	hongguoSearchPageTimeout  = 12 * time.Second
-	hongguoSearchPendingLimit = 32
-	hongguoSearchNameCount    = 50
+	hongguoSearchTimeout          = 40 * time.Second
+	hongguoSearchPageTimeout      = 12 * time.Second
+	hongguoSearchPendingLimit     = 32
+	hongguoSearchNameCount        = 50
+	hongguoSearchAPIQueryMaxRunes = 30
 )
 
 type hongguoSearchEntry struct {
@@ -313,17 +316,60 @@ func hongguoTitleSearchRank(title, query string) int {
 	}
 }
 
+func hongguoSearchAPIQuery(keyword string) string {
+	runes := []rune(keyword)
+	if len(runes) <= hongguoSearchAPIQueryMaxRunes {
+		return keyword
+	}
+	return strings.TrimSpace(string(runes[:hongguoSearchAPIQueryMaxRunes]))
+}
+
 func (downloader *Downloader) fetchHongguoSearchPage(ctx context.Context, keyword string) (hongguoSearchEntry, error) {
-	pageURL := hongguoBaseURL + "/search/" + url.PathEscape(keyword)
-	body, err := downloader.fetchProviderText(ctx, pageURL, hongguoBaseURL+"/")
+	apiQuery := hongguoSearchAPIQuery(keyword)
+	if apiQuery == "" {
+		return hongguoSearchEntry{}, errors.New("红果搜索未返回有效结果")
+	}
+	pageURL := hongguoBaseURL + "/api/search/result/?query=" + url.QueryEscape(apiQuery) + "&page=1"
+	referer := hongguoBaseURL + "/search/" + url.PathEscape(apiQuery)
+	apiCtx := context.WithValue(ctx, providerTextAcceptKey{}, "application/json")
+	body, err := downloader.fetchProviderText(apiCtx, pageURL, referer)
 	if err != nil {
 		return hongguoSearchEntry{}, err
+	}
+	if entry, ok, parseErr := parseHongguoSearchAPIResponse(body); ok {
+		return entry, parseErr
 	}
 	page := routerLoaderMap(parseRouterData(body), "search_(keyword)/page", "search_")
 	rows, valid := page["searchList"].([]any)
 	if page["isSuccess"] != true || !valid || mapString(page, "query") != keyword {
 		return hongguoSearchEntry{}, errors.New("红果搜索未返回有效结果")
 	}
+	total, _ := strconv.Atoi(mapString(page, "totalCount"))
+	return parseHongguoSearchRows(rows, total, false)
+}
+
+func parseHongguoSearchAPIResponse(body string) (hongguoSearchEntry, bool, error) {
+	trimmed := strings.TrimSpace(body)
+	if !strings.HasPrefix(trimmed, "{") {
+		return hongguoSearchEntry{}, false, nil
+	}
+	var payload map[string]any
+	decoder := json.NewDecoder(bytes.NewReader([]byte(trimmed)))
+	decoder.UseNumber()
+	if err := decoder.Decode(&payload); err != nil || payload == nil {
+		return hongguoSearchEntry{}, false, nil
+	}
+	rows, valid := payload["searchList"].([]any)
+	if !valid {
+		return hongguoSearchEntry{}, true, errors.New("红果搜索未返回有效结果")
+	}
+	total, _ := strconv.Atoi(mapString(payload, "totalCount"))
+	hasMore, _ := payload["hasMore"].(bool)
+	entry, err := parseHongguoSearchRows(rows, total, hasMore)
+	return entry, true, err
+}
+
+func parseHongguoSearchRows(rows []any, total int, hasMore bool) (hongguoSearchEntry, error) {
 	entry := hongguoSearchEntry{Dramas: make([]Drama, 0, len(rows))}
 	seen := make(map[string]bool, len(rows))
 	for _, row := range rows {
@@ -339,9 +385,8 @@ func (downloader *Downloader) fetchHongguoSearchPage(ctx context.Context, keywor
 	if len(rows) > 0 && len(entry.Dramas) == 0 {
 		return hongguoSearchEntry{}, errors.New("红果搜索结果中没有可识别的剧集")
 	}
-	entry.Total, _ = strconv.Atoi(mapString(page, "totalCount"))
-
-	entry.Limited = entry.Total > len(entry.Dramas)
+	entry.Total = total
+	entry.Limited = hasMore || entry.Total > len(entry.Dramas)
 	if entry.Total < len(entry.Dramas) {
 		entry.Total = len(entry.Dramas)
 	}

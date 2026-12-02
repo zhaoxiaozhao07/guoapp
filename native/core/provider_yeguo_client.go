@@ -29,8 +29,9 @@ import (
 )
 
 const (
-	yeguoBaseURL    = "https://analyze.buxefaex.cc"
-	yeguoTransitURL = "https://ygdj7.com"
+	yeguoBaseURL         = "https://analyze.ukbitjmg.cc"
+	yeguoFallbackBaseURL = "https://analyze.buxefaex.cc"
+	yeguoTransitURL      = "https://ygdj7.com"
 )
 
 var (
@@ -38,6 +39,7 @@ var (
 	yeguoModuleImport     = regexp.MustCompile(`(?s)import\s*\{([^{};]+)\}\s*from\s*["'\x60]([^"'\x60]+)["'\x60]`)
 	yeguoPublicField      = regexp.MustCompile(`\b(version|mode|padding|key|iv|sign_key)\s*:\s*(?:[a-zA-Z_$][a-zA-Z0-9_$]*\(\s*)?["'\x60]([^"'\x60\\\r\n]{1,512})["'\x60]`)
 	yeguoTransitBase64    = regexp.MustCompile(`Base64\.decode\(["']([A-Za-z0-9+/=]{128,})["']\)`)
+	yeguoTransitArray     = regexp.MustCompile(`(?is)\b(lineAry|backupLine)\s*=\s*\[([^\]]+)\]`)
 	yeguoTransitSuffix    = regexp.MustCompile(`(?i)\+\s*["']\.([a-z0-9-]+(?:\.[a-z0-9-]+)+)["']`)
 	yeguoTransitWords     = regexp.MustCompile(`(?s)\bwords\s*=\s*["']([^"']+)["']\s*\.split\(["'],["']\)`)
 	yeguoTransitLiteral   = regexp.MustCompile(`https?://[a-z0-9-]+(?:\.[a-z0-9-]+)+/?`)
@@ -90,31 +92,102 @@ func (client *yeguoAPIClient) siteURL() string {
 	return yeguoBaseURL
 }
 
+func yeguoExcludedHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || !strings.Contains(host, ".") || host == "localhost" {
+		return true
+	}
+	for _, blocked := range []string{
+		"ygdj7.com", "yeguodj.com", "x.com", "twitter.com",
+		"t.me", "telegram.me", "telegram.org", "peach-av.com",
+		"google.com", "apple.com", "cloudflare.com",
+	} {
+		if host == blocked || strings.HasSuffix(host, "."+blocked) {
+			return true
+		}
+	}
+	return false
+}
+
 func validYeguoSite(raw string) string {
 	address, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !isProviderHTTPMediaURL(raw) || address.User != nil || address.RawQuery != "" || address.Fragment != "" || address.Host == "" {
-		return ""
-	}
-	source := providerSourceForURL(address.String())
-	if source != sourceYeguo {
 		return ""
 	}
 	address.Path = strings.TrimRight(address.EscapedPath(), "/")
 	if address.Path != "" {
 		return ""
 	}
+	host := strings.ToLower(address.Hostname())
+	if yeguoExcludedHost(host) {
+		return ""
+	}
 	return strings.TrimRight(address.String(), "/")
 }
 
 func isYeguoActiveSite(raw string) bool {
-	address, err := url.Parse(raw)
-	if err != nil {
+	return validYeguoSite(raw) != ""
+}
+
+func (d *Downloader) rememberYeguoRoutes(routes ...string) {
+	if len(routes) == 0 {
+		return
+	}
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	if d.providerHosts == nil {
+		d.providerHosts = map[string]string{}
+	}
+	seen := map[string]bool{}
+	merged := make([]string, 0, len(routes)+len(d.yeguoRoutes))
+	add := func(raw string) {
+		if site := validYeguoSite(raw); site != "" && !seen[site] {
+			seen[site] = true
+			merged = append(merged, site)
+		}
+	}
+	for _, route := range routes {
+		add(route)
+	}
+	for _, existing := range d.yeguoRoutes {
+		add(existing)
+	}
+	if len(merged) > 16 {
+		merged = merged[:16]
+	}
+	if len(merged) > 0 {
+		d.yeguoRoutes = merged
+	}
+}
+
+func (d *Downloader) yeguoRouteSnapshot() []string {
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	out := make([]string, 0, len(d.yeguoRoutes)+1)
+	if preferred := strings.TrimSpace(d.providerHosts[sourceYeguo]); preferred != "" {
+		out = append(out, preferred)
+	}
+	out = append(out, d.yeguoRoutes...)
+	return out
+}
+
+func (d *Downloader) isYeguoKnownURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return false
 	}
-	host := strings.ToLower(address.Hostname())
-	return host == "analyze.buxefaex.cc" ||
-		strings.HasSuffix(host, ".buxefaex.cc") ||
-		strings.HasSuffix(host, ".fzchosdi.cc")
+	host := strings.ToLower(parsed.Hostname())
+	for _, route := range d.yeguoRouteSnapshot() {
+		if candidate, parseErr := url.Parse(strings.TrimSpace(route)); parseErr == nil && strings.EqualFold(candidate.Hostname(), host) {
+			return true
+		}
+	}
+	if configured := strings.TrimSpace(d.cfg.YeguoURL); configured != "" {
+		if candidate, parseErr := url.Parse(configured); parseErr == nil && strings.EqualFold(candidate.Hostname(), host) {
+			return true
+		}
+	}
+	return false
 }
 
 func yeguoTransitDecodedText(body string) string {
@@ -170,7 +243,7 @@ func yeguoTransitSeedWords(text string) []string {
 }
 
 func yeguoTransitSites(body string) []string {
-	text := yeguoTransitDecodedText(body)
+	text := strings.ReplaceAll(yeguoTransitDecodedText(body), `\/`, `/`)
 	var sites []string
 	seen := map[string]bool{}
 	add := func(site string) {
@@ -179,10 +252,27 @@ func yeguoTransitSites(body string) []string {
 			sites = append(sites, site)
 		}
 	}
+	var primaryArrays, backupArrays []string
+	for _, match := range yeguoTransitArray.FindAllStringSubmatch(text, 8) {
+		if len(match[2]) > 16384 {
+			continue
+		}
+		if strings.EqualFold(match[1], "lineAry") {
+			primaryArrays = append(primaryArrays, match[2])
+		} else {
+			backupArrays = append(backupArrays, match[2])
+		}
+	}
+	for _, segment := range append(primaryArrays, backupArrays...) {
+		for _, match := range yeguoTransitLiteral.FindAllString(segment, 32) {
+			add(match)
+		}
+	}
 	for _, match := range yeguoTransitLiteral.FindAllString(text, 32) {
 		if parsed, err := url.Parse(match); err == nil {
 			host := strings.ToLower(parsed.Hostname())
-			if strings.HasSuffix(host, ".buxefaex.cc") || strings.HasSuffix(host, ".fzchosdi.cc") {
+			if strings.HasSuffix(host, ".ukbitjmg.cc") || strings.HasSuffix(host, ".qpvqrlnn.cc") ||
+				strings.HasSuffix(host, ".buxefaex.cc") || strings.HasSuffix(host, ".fzchosdi.cc") {
 				add(match)
 			}
 		}
@@ -201,11 +291,19 @@ func yeguoTransitSites(body string) []string {
 }
 
 func (client *yeguoAPIClient) discoverTransitSites(ctx context.Context) []string {
-	body, err := client.downloader.fetchProviderText(context.WithValue(ctx, providerTextNoCacheKey{}, true), yeguoTransitURL+"/", yeguoTransitURL+"/")
+	transitCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	transitCtx = context.WithValue(transitCtx, providerTextNoCacheKey{}, true)
+	transitCtx = context.WithValue(transitCtx, providerTextExactURLKey{}, true)
+	body, err := client.downloader.fetchProviderText(transitCtx, yeguoTransitURL+"/", yeguoTransitURL+"/")
 	if err != nil {
 		return nil
 	}
-	return yeguoTransitSites(body)
+	sites := yeguoTransitSites(body)
+	if len(sites) > 0 {
+		client.downloader.rememberYeguoRoutes(sites...)
+	}
+	return sites
 }
 
 func (client *yeguoAPIClient) configuration(ctx context.Context) (*yeguoAccess, error) {
@@ -237,6 +335,9 @@ func (client *yeguoAPIClient) configuration(ctx context.Context) (*yeguoAccess, 
 	client.mu.Lock()
 	if err == nil {
 		client.access = access
+		if access.site != "" {
+			client.site = access.site
+		}
 	}
 	pending.access, pending.err = access, err
 	client.pending = nil
@@ -404,19 +505,41 @@ func (client *yeguoAPIClient) discoverConfiguration(ctx context.Context) (*yeguo
 			sites = append(sites, site)
 		}
 	}
+	configured := strings.TrimRight(strings.TrimSpace(client.downloader.cfg.YeguoURL), "/")
+	transitChecked := false
+	if configured != "" {
+		add(configured)
+	} else {
+		transitChecked = true
+		for _, site := range client.discoverTransitSites(ctx) {
+			add(site)
+		}
+	}
+	for _, route := range client.downloader.yeguoRouteSnapshot() {
+		add(route)
+	}
 	add(client.site)
 	add(yeguoBaseURL)
+	add(yeguoFallbackBaseURL)
 	var lastErr error
 	for index := 0; index < len(sites); index++ {
 		site := sites[index]
 		access, err := client.discoverConfigurationAt(ctx, site)
 		if err == nil {
+			client.downloader.rememberYeguoRoutes(access.site)
+			client.downloader.providerMu.Lock()
+			if client.downloader.providerHosts == nil {
+				client.downloader.providerHosts = map[string]string{}
+			}
+			client.downloader.providerHosts[sourceYeguo] = access.site
+			client.downloader.providerMu.Unlock()
 			return access, nil
 		}
 		lastErr = err
-		if index == 0 {
-			for _, site := range client.discoverTransitSites(ctx) {
-				add(site)
+		if !transitChecked {
+			transitChecked = true
+			for _, discovered := range client.discoverTransitSites(ctx) {
+				add(discovered)
 			}
 		}
 	}
@@ -428,6 +551,10 @@ func (client *yeguoAPIClient) discoverConfigurationAt(ctx context.Context, site 
 	document, pageURL, err := d.fetchProviderPage(ctx, site+"/", site+"/", "")
 	if err != nil {
 		return nil, err
+	}
+	resolvedSite := validYeguoSite(pageOrigin(pageURL))
+	if resolvedSite == "" {
+		resolvedSite = site
 	}
 	apiBase, baseErr := yeguoAPIBase(document, d.cfg.YeguoAPIURL)
 	if baseErr != nil {
@@ -498,7 +625,7 @@ func (client *yeguoAPIClient) discoverConfigurationAt(ctx context.Context, site 
 	if _, err := rand.Read(identifier[:]); err != nil {
 		return nil, errors.New("无法初始化野果请求会话")
 	}
-	pending.base, pending.site, pending.identifier, pending.loadedAt = apiBase, site, hex.EncodeToString(identifier[:]), time.Now()
+	pending.base, pending.site, pending.identifier, pending.loadedAt = apiBase, resolvedSite, hex.EncodeToString(identifier[:]), time.Now()
 	return pending, nil
 }
 
@@ -617,11 +744,28 @@ func (client *yeguoAPIClient) call(ctx context.Context, route string, parameters
 		}
 		response, err := client.do(ctx, request, timeout)
 		if err != nil {
+			var backoff *requestBackoff
+			if attempt == 0 && ctx.Err() == nil && !errors.As(err, &backoff) && len(access.key) > 0 {
+				client.mu.Lock()
+				if client.access == access {
+					client.access = nil
+				}
+				client.mu.Unlock()
+				continue
+			}
 			return nil, err
 		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, (8<<20)+1))
 		response.Body.Close()
 		if response.StatusCode < 200 || response.StatusCode >= 300 || catalogResponseBlockReason(response, body) != "" {
+			if attempt == 0 && ctx.Err() == nil && len(access.key) > 0 && (response.StatusCode == http.StatusForbidden || response.StatusCode >= 500 || catalogResponseBlockReason(response, body) != "") {
+				client.mu.Lock()
+				if client.access == access {
+					client.access = nil
+				}
+				client.mu.Unlock()
+				continue
+			}
 			return nil, client.downloader.catalogResponseError(request, response, body)
 		}
 		if readErr != nil || len(body) > 8<<20 {

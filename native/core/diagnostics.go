@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -104,12 +103,7 @@ func (log *diagnosticLog) rotate() error {
 	return nil
 }
 
-func redactConfiguredString(cfg *Config, value string) string {
-	for _, secret := range []string{cfg.Token, cfg.AESKeyHex, cfg.InterfaceKey, cfg.ParamKey, cfg.ParamIV} {
-		if secret = strings.TrimSpace(secret); secret != "" {
-			value = strings.ReplaceAll(value, secret, "[redacted]")
-		}
-	}
+func redactConfiguredString(_ *Config, value string) string {
 	return redactErrorString(value)
 }
 

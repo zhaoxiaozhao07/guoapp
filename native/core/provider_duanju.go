@@ -59,10 +59,12 @@ var duanjuProviderCatalog = []duanjuSourceSpec{
 	{ID: sourceYaguo, Name: "芽果", Base: yaguoBaseURL, Kind: "api", Searcher: true, Paged: true},
 	{ID: sourceMaoguo, Name: "猫果", Base: maoguoBaseURL, Kind: "api", Searcher: true},
 	{ID: sourceFanguo, Name: "饭果", Base: fanguoBaseURL, Kind: "api", Searcher: true},
+	{ID: sourceGuanguo, Name: "观果", Base: guanguoBaseURL, Kind: "api", Searcher: true, Paged: true},
 	{ID: sourceHeguo, Name: "河果", Base: heguoBaseURL, Kind: "next", Searcher: true},
 	{ID: sourceXingguo, Name: "星果", Base: xingguoBaseURL, Kind: "api", Searcher: true},
 	{ID: sourceHuaguo, Name: "花果", Base: huaguoBaseURL, Kind: "maccms", Searcher: true, Paged: true},
 	{ID: sourceWangguo, Name: "网果", Base: wangguoBaseURL, Kind: "maccms"},
+	{ID: sourceFaguo, Name: "发果", Base: faguoBaseURL, Kind: "maccms", Searcher: true, Paged: true},
 	{ID: sourcePiguo, Name: "皮果", Base: piguoBaseURL, Kind: "maccms", Searcher: true, Paged: true, Browser: true},
 	{ID: sourceWuguo, Name: "伍果", Base: wuguoBaseURL, Kind: "maccms", Searcher: true, Paged: true},
 }
@@ -207,6 +209,16 @@ var duanjuStaticCategories = map[string][]duanjuCategory{
 		{ID: "穿越", Name: "穿越"},
 		{ID: "萌宝", Name: "萌宝"},
 	},
+	sourceGuanguo: {
+		{ID: "都市", Name: "都市"},
+		{ID: "甜宠", Name: "甜宠"},
+		{ID: "古装", Name: "古装"},
+		{ID: "逆袭", Name: "逆袭"},
+		{ID: "战神", Name: "战神"},
+		{ID: "穿越", Name: "穿越"},
+		{ID: "玄幻", Name: "玄幻"},
+		{ID: "复仇", Name: "复仇"},
+	},
 	sourceXingguo: {
 		{ID: "1287", Name: "推荐一"},
 		{ID: "1288", Name: "推荐二"},
@@ -246,6 +258,14 @@ var duanjuStaticCategories = map[string][]duanjuCategory{
 	},
 	sourceHuaguo: {
 		{ID: "27", Name: "短剧"},
+	},
+	sourceFaguo: {
+		{ID: "dushiduanjuspsxdqlxzmn", Name: "都市短剧"},
+		{ID: "aiqingduanjuspsxdqlxzmn", Name: "爱情短剧"},
+		{ID: "naodongduanjuspsxdqlxzmn", Name: "脑洞短剧"},
+		{ID: "chuanyueduanjuspsxdqlxzmn", Name: "穿越短剧"},
+		{ID: "nixiduanjuspsxdqlxzmn", Name: "逆袭短剧"},
+		{ID: "xianxiaduanjuspsxdqlxzmn", Name: "仙侠短剧"},
 	},
 }
 

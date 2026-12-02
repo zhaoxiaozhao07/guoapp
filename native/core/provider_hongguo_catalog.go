@@ -28,6 +28,8 @@ type libraryUpdateKey struct{}
 
 type libraryKnownKey struct{}
 
+type libraryPageLimitKey struct{}
+
 func (downloader *Downloader) fetchHongguoAppCatalog(ctx context.Context) ([]Drama, error) {
 	return downloader.fetchHongguoAppCatalogCategory(ctx, "")
 }
@@ -59,6 +61,9 @@ func (downloader *Downloader) fetchHongguoAppCatalogCategory(ctx context.Context
 	known, _ := ctx.Value(libraryKnownKey{}).(map[string]bool)
 	state := downloader.hongguoCatalogSnapshot()
 	pageLimit := downloader.cfg.MaxPagesPerSort
+	if limit, ok := ctx.Value(libraryPageLimitKey{}).(int); ok && limit > 0 {
+		pageLimit = limit
+	}
 	if pageLimit < 1 {
 		pageLimit = defaultConfig().MaxPagesPerSort
 	}

@@ -177,10 +177,13 @@ class LanCell {
       values.map((entry) => entry.toJson()).toList();
 }
 
-Drama lanDrama(Object? input) {
+Drama lanDrama(Object? input, {bool allowRetired = false}) {
   final row = lanMap(input);
   final source = lanText(row['source'], 32);
-  if (!SourceSite.isKnown(source)) {
+  final validSource =
+      SourceSite.isKnown(source) ||
+      (allowRetired && RegExp(r'^[a-z0-9-]{1,32}$').hasMatch(source));
+  if (!validSource) {
     throw const FormatException('记录站源无效');
   }
   final id = lanText(row['id'], 512);
@@ -236,7 +239,7 @@ Drama lanCompactDrama(Drama drama) {
       !{'http', 'https'}.contains(Uri.tryParse(drama.cover)?.scheme)) {
     row['cover'] = '';
   }
-  return lanDrama(row);
+  return lanDrama(row, allowRetired: true);
 }
 
 Map<String, dynamic>? lanProgress(WatchEntry? entry) => entry == null
@@ -332,12 +335,12 @@ class LanRecord {
           'drama': drama.toJson(),
         });
 
-  factory LanRecord.fromJson(Object? value) {
+  factory LanRecord.fromJson(Object? value, {bool allowRetired = false}) {
     if (utf8.encode(jsonEncode(value)).length > 512 * 1024) {
       throw const FormatException('单条同步记录超过保存上限');
     }
     final row = lanMap(value);
-    final drama = lanDrama(row['drama']);
+    final drama = lanDrama(row['drama'], allowRetired: allowRetired);
     final member = LanCell.fromJson(row['member']);
     final status = LanCell.fromJson(row['status']);
     final progress = LanCell.fromJson(row['progress']);
@@ -429,7 +432,7 @@ class LanDocument {
     }
     final document = LanDocument(replica: replica, counter: counter);
     for (final raw in rows) {
-      final record = LanRecord.fromJson(raw);
+      final record = LanRecord.fromJson(raw, allowRetired: true);
       if (document.records.containsKey(record.id)) {
         throw const FormatException('同步记录重复');
       }

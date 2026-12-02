@@ -15,27 +15,19 @@ import (
 )
 
 type Config struct {
-	dataDir          string
-	MaxPagesPerSort  int
-	PageSize         int
-	Retries          int
-	InsecureTLS      bool
-	HuangguoAIURL    string
-	HuangguoVideoURL string
-	HuangdouURL      string
-	HongguoURL       string
-	HuangjuURL       string
-	HuangjuAPIURL    string
-	YeguoURL         string
-	YeguoAPIURL      string
-	DSDURL           string
-	Token            string
-	AESKeyHex        string
-	InterfaceKey     string
-	ParamKey         string
-	ParamIV          string
-	APIBase          string
-	CDNURL           string
+	dataDir         string
+	MaxPagesPerSort int
+	PageSize        int
+	Retries         int
+	InsecureTLS     bool
+	HuangguoAIURL   string
+	HuangdouURL     string
+	HongguoURL      string
+	HuangjuURL      string
+	HuangjuAPIURL   string
+	YeguoURL        string
+	YeguoAPIURL     string
+	DSDURL          string
 }
 
 type Downloader struct {
@@ -50,6 +42,10 @@ type Downloader struct {
 	huangguoAIRouteChecked bool
 	huangdouRoutes         []string
 	huangdouRouteChecked   bool
+	yeguoRoutes            []string
+	faguoEpisodeRoutes     map[string][]string
+	faguoPreferredLine     map[string]int
+	faguoBadMediaHosts     map[string]time.Time
 	limiter                *requestLimiter
 	proxyRouter            *proxyRouter
 	hongguoOnce            sync.Once
@@ -63,13 +59,6 @@ type Downloader struct {
 	challengeGrants        map[string]providerChallengeGrant
 	challengeFPs           map[string]providerChallengeGrant
 	challengeHTTP          *http.Client
-	apiMu                  sync.Mutex
-	apiBase                string
-	apiFailures            map[string]time.Time
-	legacyOnce             sync.Once
-	legacy                 *legacyAPIClient
-	previewMu              sync.Mutex
-	previewSessions        map[string]*huangguoPreviewSession
 }
 
 func defaultConfig() Config { return Config{MaxPagesPerSort: 50, PageSize: 30, Retries: 2} }
@@ -277,9 +266,6 @@ func newNativeEngine(directory string) (*nativeEngine, error) {
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return errors.New("站源重定向次数过多")
-			}
-			if len(via) > 0 && !strings.EqualFold(request.URL.Host, via[0].URL.Host) {
-				request.Header.Del("X-Preview-Token")
 			}
 			return nil
 		}}
@@ -634,6 +620,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		}
 		engine.mu.Unlock()
 		ctx = context.WithValue(ctx, libraryKnownKey{}, known)
+		ctx = context.WithValue(ctx, libraryPageLimitKey{}, 1)
 		if page > 1 {
 			ctx = context.WithValue(ctx, libraryMoreKey{}, true)
 		}

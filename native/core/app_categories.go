@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 )
@@ -53,11 +50,6 @@ func validNativeCategory(source, category string) bool {
 			}
 		}
 		return category == "ai-huanlian" || category == "ai-mogai"
-	case sourceHuangguoVideo:
-		id, err := strconv.Atoi(category)
-		return err == nil && id > 0
-	case sourceCloudFront:
-		return strings.TrimSpace(category) == category
 	case sourceHuangju:
 		return category == huangjuNewestCategory || validHuangjuID(category) && !strings.HasPrefix(category, "@")
 	case sourceYeguo:
@@ -137,29 +129,6 @@ func (engine *nativeEngine) nativeCategories(ctx context.Context, source string,
 	engine.writeCatalogDiskLocked()
 	engine.mu.Unlock()
 	return all, nil
-}
-
-var categoryAnchorPattern = regexp.MustCompile(`(?is)<a\b([^>]*)>(.*?)</a>`)
-var categoryTextPattern = regexp.MustCompile(`(?s)<[^>]*>`)
-
-func parseHuangguoVideoCategories(body string) []nativeCategory {
-	var categories []nativeCategory
-	seen := map[string]bool{}
-	for _, match := range categoryAnchorPattern.FindAllStringSubmatch(body, -1) {
-		href := html.UnescapeString(extractAttr("<a "+match[1]+">", "href"))
-		address, err := url.Parse(href)
-		if err != nil || address.Path != "" && strings.TrimRight(address.Path, "/") != "/videos" {
-			continue
-		}
-		id := address.Query().Get("category")
-		name := strings.TrimSpace(html.UnescapeString(categoryTextPattern.ReplaceAllString(match[2], "")))
-		if !validNativeCategory(sourceHuangguoVideo, id) || id == "" || seen[id] || name == "" || len([]rune(name)) > 24 {
-			continue
-		}
-		seen[id] = true
-		categories = append(categories, nativeCategory{ID: id, Name: name})
-	}
-	return categories
 }
 
 func (d *Downloader) fetchHuangguoAICatalogPage(ctx context.Context, page int, category string) ([]Drama, bool, error) {

@@ -41,15 +41,10 @@ class CategoryRepository extends FixtureRepository {
       CatalogCategory('comic_series', '漫剧'),
       CatalogCategory('ai_series', 'AI 剧'),
     ],
-    'huangguo-video' => const [CatalogCategory.all, CatalogCategory('2', '短片')],
     'huangguoai' => const [
       CatalogCategory.all,
       CatalogCategory('ai-duanju', 'AI 短剧'),
       CatalogCategory('ai-manju', 'AI 漫剧'),
-    ],
-    'cloudfront' => const [
-      CatalogCategory.all,
-      CatalogCategory('old-short', 'AI成人短剧'),
     ],
     _ => const [CatalogCategory.all],
   };
@@ -63,7 +58,7 @@ class CategoryRepository extends FixtureRepository {
     bool force = false,
   }) async {
     categoryRequests.add('$source|$category|$page');
-    if (source == 'cloudfront' && failLegacy) throw AppFailure('合成入口失败');
+    if (source == 'huangdou' && failLegacy) throw AppFailure('合成入口失败');
     if (category == 'ai-manju' && pendingComic != null) {
       return pendingComic!.future;
     }
@@ -77,7 +72,7 @@ class CategoryRepository extends FixtureRepository {
         ),
       ],
       page: page,
-      hasMore: paginate && source == 'huangguo-video' && page == 1,
+      hasMore: paginate && source == 'huangju' && page == 1,
     );
   }
 
@@ -171,9 +166,11 @@ void main() {
       expect(SourceSite.isAvailable('huangguoai'), isTrue);
       expect(SourceSite.isAvailable('huangguo-video'), isFalse);
       expect(SourceSite.isAvailable('cloudfront'), isFalse);
-      expect(SourceSite.isKnown('huangguo-video'), isTrue);
-      expect(SourceSite.isKnown('cloudfront'), isTrue);
-      expect(find.text('黄果'), findsOneWidget);
+      expect(SourceSite.isKnown('huangguo-video'), isFalse);
+      expect(SourceSite.isKnown('cloudfront'), isFalse);
+      expect(SourceSite.isAvailable('guanguo'), isTrue);
+      expect(SourceSite.isAvailable('faguo'), isTrue);
+      expect(find.text('黄果 AI'), findsOneWidget);
       expect(find.text('入口'), findsNothing);
       expect(find.text('旧版'), findsNothing);
       expect(repository.categoryRequests.toSet(), {'huangguoai||1'});
@@ -215,7 +212,7 @@ void main() {
   );
 
   testWidgets(
-    'frozen Huangguo legacy profiles remain valid and show only the new route',
+    'retired Huangguo legacy profiles remain valid and drop removed routes',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         'profiles': jsonEncode([
@@ -239,6 +236,7 @@ void main() {
       final store = LocalStore(await SharedPreferences.getInstance());
       addTearDown(store.dispose);
       expect(store.configurationError, isNull);
+      expect(store.profile.sources, ['huangguoai']);
       expect(store.allowsSource('cloudfront'), isFalse);
       expect(store.allowsSource('huangguo-video'), isFalse);
       expect(
@@ -298,9 +296,11 @@ void main() {
         ..failLegacy = true
         ..paginate = true;
       final browser = CatalogBrowser(repository);
-      final group = SourceGroup.fromSources(
-        SourceSite.allValues,
-      ).firstWhere((group) => group.id == 'huangguo');
+      const group = SourceGroup('multi', '合成分组', [
+        SourceSite('huangju', '剧果', '测试'),
+        SourceSite('huangguoai', '黄果 AI', '测试'),
+        SourceSite('huangdou', '黄豆', '测试'),
+      ]);
       final first = await browser.load(group);
       expect(first.items.length, 2);
       expect(first.warning, '合成入口失败');
@@ -308,11 +308,11 @@ void main() {
       final next = await browser.load(group, more: true);
       expect(
         repository.categoryRequests
-            .where((request) => request == 'cloudfront||1')
+            .where((request) => request == 'huangdou||1')
             .length,
         2,
       );
-      expect(repository.categoryRequests, contains('huangguo-video||2'));
+      expect(repository.categoryRequests, contains('huangju||2'));
       expect(repository.categoryRequests, isNot(contains('huangguoai||2')));
       expect(next.items.length, 4);
       expect(next.warning, isEmpty);
