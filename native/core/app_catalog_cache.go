@@ -22,6 +22,7 @@ type nativeCatalogDisk struct {
 	Version         int                                  `json:"version"`
 	Catalogs        map[string][]nativeDrama             `json:"catalogs"`
 	States          map[string]nativeCatalogState        `json:"states"`
+	EpisodeCounts   map[string]int                       `json:"episodeCounts,omitempty"`
 	Categories      map[string][]nativeCategory          `json:"categories,omitempty"`
 	HongguoApp      *hongguoCatalogState                 `json:"hongguoApp,omitempty"`
 	Recommendations map[string]nativeRecommendationState `json:"recommendations,omitempty"`
@@ -39,11 +40,26 @@ func (engine *nativeEngine) loadCatalogCache() {
 	}
 	var disk nativeCatalogDisk
 	if json.Unmarshal(body, &disk) == nil && (disk.Version == 2 || disk.Version == 3) {
+		if engine.episodeCounts == nil {
+			engine.episodeCounts = map[string]int{}
+		}
+		for id, count := range disk.EpisodeCounts {
+			if id != "" && count > 0 && count <= 100000 {
+				engine.episodeCounts[id] = count
+			}
+		}
 		if disk.Catalogs != nil {
 			engine.catalogs = disk.Catalogs
 			for _, items := range engine.catalogs {
 				for index := range items {
 					items[index] = migrateNativeDrama(items[index])
+					if items[index].Episodes <= 0 {
+						if count := engine.episodeCounts[items[index].ID]; count > 0 {
+							items[index].Episodes = count
+						}
+					} else {
+						engine.episodeCounts[items[index].ID] = items[index].Episodes
+					}
 				}
 			}
 		}
@@ -78,9 +94,6 @@ func (engine *nativeEngine) loadCatalogCache() {
 }
 
 func migrateNativeDrama(drama nativeDrama) nativeDrama {
-	if drama.MetadataSchema == 0 && drama.Source == sourceHuangdou && drama.VIP != nil && !*drama.VIP {
-		drama.VIP = nil
-	}
 	if strings.Contains(strings.ToLower(drama.Cover), "huangguoai.com") {
 		drama.Cover = ""
 	}
@@ -230,6 +243,9 @@ func (engine *nativeEngine) saveCatalogCache(source string, result *nativeCatalo
 		}
 	}
 	engine.catalogs[source] = items
+	for _, item := range items {
+		engine.recordEpisodeCountLocked(item.ID, item.Episodes)
+	}
 	if result.hongguo != nil {
 		engine.hongguoCatalog = cloneHongguoCatalogState(result.hongguo)
 	}
@@ -257,7 +273,7 @@ func (engine *nativeEngine) saveCatalogCache(source string, result *nativeCatalo
 }
 
 func (engine *nativeEngine) writeCatalogDiskLocked() error {
-	body, err := json.Marshal(nativeCatalogDisk{Version: 3, Catalogs: engine.catalogs, States: engine.catalogStates, Categories: engine.categoryOptions, HongguoApp: engine.hongguoCatalog, Recommendations: engine.recommendations})
+	body, err := json.Marshal(nativeCatalogDisk{Version: 3, Catalogs: engine.catalogs, States: engine.catalogStates, EpisodeCounts: engine.episodeCounts, Categories: engine.categoryOptions, HongguoApp: engine.hongguoCatalog, Recommendations: engine.recommendations})
 	if err == nil && len(body) > nativeCatalogMaxBytes {
 		err = errNativeCatalogLimit
 	}
@@ -296,10 +312,70 @@ func writeNativeCacheFile(path string, data []byte) error {
 	return os.Rename(temporary.Name(), path)
 }
 
+func (engine *nativeEngine) recordEpisodeCountLocked(id string, episodes int) bool {
+	if id == "" || episodes <= 0 || episodes > 100000 {
+		return false
+	}
+	if engine.episodeCounts == nil {
+		engine.episodeCounts = map[string]int{}
+	}
+	if engine.episodeCounts[id] == episodes {
+		return false
+	}
+	if len(engine.episodeCounts) >= 20000 {
+		if _, exists := engine.episodeCounts[id]; !exists {
+			return false
+		}
+	}
+	engine.episodeCounts[id] = episodes
+	return true
+}
+
+func (engine *nativeEngine) cachedDramaMetadata(id string) (nativeDrama, bool) {
+	if id == "" {
+		return nativeDrama{}, false
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	for _, items := range engine.catalogs {
+		for _, item := range items {
+			if item.ID == id {
+				if item.Episodes <= 0 {
+					if count := engine.episodeCounts[id]; count > 0 {
+						item.Episodes = count
+					}
+				}
+				return item, true
+			}
+		}
+	}
+	if count := engine.episodeCounts[id]; count > 0 {
+		source, sourceID, _ := splitProviderDramaID(id)
+		return nativeDrama{ID: id, Source: source, SourceID: sourceID, Episodes: count}, true
+	}
+	return nativeDrama{}, false
+}
+
+func (engine *nativeEngine) fillCachedEpisodes(items []nativeDrama) {
+	if len(items) == 0 {
+		return
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	for index := range items {
+		if items[index].Episodes > 0 || items[index].ID == "" {
+			continue
+		}
+		if count := engine.episodeCounts[items[index].ID]; count > 0 {
+			items[index].Episodes = count
+		}
+	}
+}
+
 func (engine *nativeEngine) saveDetailMetadata(drama nativeDrama) error {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	changed := false
+	changed := engine.recordEpisodeCountLocked(drama.ID, drama.Episodes)
 	for _, items := range engine.catalogs {
 		for index := range items {
 			if items[index].ID == drama.ID {

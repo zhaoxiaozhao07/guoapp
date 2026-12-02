@@ -83,18 +83,6 @@ func newNativeCoverCache(directory string, downloader *Downloader) *nativeCoverC
 }
 
 func nativeCoverReferer(downloader *Downloader, source, address string) string {
-	if source == sourceHuangdou {
-		if parsed, err := url.Parse(address); err == nil && downloader.isHuangdouKnownURL(address) {
-			return parsed.Scheme + "://" + parsed.Host + "/home"
-		}
-		downloader.providerMu.Lock()
-		host := downloader.providerHosts[source]
-		downloader.providerMu.Unlock()
-		if host == "" {
-			host = downloader.providerBaseURL(source)
-		}
-		return host + "/home"
-	}
 	return downloader.providerBaseURL(source) + "/"
 }
 

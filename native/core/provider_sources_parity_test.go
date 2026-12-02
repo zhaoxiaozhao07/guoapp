@@ -2,10 +2,7 @@ package core
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -361,57 +358,5 @@ func TestHuangjuCategoriesFilterLargeNoisyPayload(t *testing.T) {
 	}
 	if !reflect.DeepEqual(categories, want) {
 		t.Fatalf("unexpected huangju categories: got=%+v want=%+v", categories, want)
-	}
-}
-
-func TestHuangdouRouteConfigDiscoveryAndFailover(t *testing.T) {
-	key, err := hex.DecodeString(huangdouRouteConfigKeyHex)
-	if err != nil {
-		t.Fatal(err)
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		t.Fatal(err)
-	}
-	nonce := []byte("0123456789ab")
-	plain := []byte(`{"v":1,"dl":["https://tideember.cc","https://fresh-route.example.test","https://fresh-route.example.test/"]}`)
-	encoded := base64.StdEncoding.EncodeToString(append(append([]byte{}, nonce...), gcm.Seal(nil, nonce, plain, nil)...))
-	routes, err := parseHuangdouRouteConfig(encoded)
-	if err != nil || !reflect.DeepEqual(routes, []string{"https://fresh-route.example.test"}) {
-		t.Fatalf("huangdou route config parse failed: routes=%v err=%v", routes, err)
-	}
-
-	var triedHosts []string
-	d := sourceFixtureDownloader(t, func(request *http.Request) (*http.Response, error) {
-		triedHosts = append(triedHosts, request.URL.Host)
-		if request.URL.String() == huangdouRouteConfigURLs[0] {
-			return sourceFixtureResponse(request, http.StatusOK, encoded), nil
-		}
-		if request.URL.Host == "fresh-route.example.test" && request.URL.Path == "/api/drama/list" {
-			return sourceFixtureResponse(request, http.StatusOK, `{"status":"y","data":{"list":[{"id":"hd1","name":"黄豆新线路剧集"}]}}`), nil
-		}
-		return nil, fmt.Errorf("dial failed: %s", request.URL.Host)
-	})
-	d.cfg.HuangdouURL = "https://tideember.cc"
-	if got := d.providerBaseURL(sourceHuangdou); got != huangdouBaseURL {
-		t.Fatalf("deprecated huangdou url was not ignored: %s", got)
-	}
-	var decoded any
-	if err := newHuangdouAPIClient(d).call(context.Background(), "/drama/list", map[string]any{"page": "1"}, &decoded); err != nil {
-		t.Fatalf("huangdou dynamic discovery failover failed: %v (tried=%v)", err, triedHosts)
-	}
-	if d.providerHosts[sourceHuangdou] != "https://fresh-route.example.test" || !d.isHuangdouKnownURL("https://fresh-route.example.test/img.jpg") {
-		t.Fatalf("discovered huangdou route was not remembered: %+v", d.providerHosts)
-	}
-	moneyDrama := huangdouDramaFromMap(map[string]any{"id": "m1", "name": "金币番外", "pay_type": "money"})
-	if moneyDrama.VIP == nil || !*moneyDrama.VIP {
-		t.Fatalf("money pay_type should be treated as paid/VIP: %+v", moneyDrama.VIP)
-	}
-	if !huangdouEpisodeVIP(map[string]any{"pay_type": "money", "free_episodes": 0}, map[string]any{"type": "coin"}, 1) {
-		t.Fatal("coin episode should be marked as paid/VIP")
 	}
 }

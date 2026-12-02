@@ -147,15 +147,24 @@ class DramaCover extends StatelessWidget {
               ),
             ),
           ),
-          if (drama.episodes > 0)
-            Positioned(
-              left: 9,
-              bottom: 9,
-              child: Text(
-                '共 ${drama.episodes} 集',
-                style: const TextStyle(color: Colors.white, fontSize: 12),
-              ),
+          Positioned(
+            left: 9,
+            bottom: 9,
+            child: AnimatedBuilder(
+              animation: repository.catalogUpdates,
+              builder: (context, _) {
+                final current = repository.catalogUpdates.current(drama);
+                if (current.episodes <= 0) {
+                  repository.scheduleEpisodeSupplement(current);
+                  return const SizedBox.shrink();
+                }
+                return Text(
+                  '共 ${current.episodes} 集',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                );
+              },
             ),
+          ),
           if (drama.vip)
             Positioned(
               left: 8,
@@ -460,6 +469,7 @@ class DramaTile extends StatelessWidget {
         ),
       ],
     );
+    final currentDrama = repository.catalogUpdates.current(drama);
     if (television) {
       return CallbackShortcuts(
         bindings: {
@@ -471,7 +481,7 @@ class DramaTile extends StatelessWidget {
           onPressed: onTap,
           selected: selected ?? false,
           label:
-              '${drama.title}，${drama.episodes}集${badge == null ? '' : '，$badge'}',
+              '${currentDrama.title}，${currentDrama.episodes}集${badge == null ? '' : '，$badge'}',
           child: content,
         ),
       );
@@ -479,7 +489,7 @@ class DramaTile extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${drama.title}，${drama.episodes}集',
+      label: '${currentDrama.title}，${currentDrama.episodes}集',
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress ?? onMore,

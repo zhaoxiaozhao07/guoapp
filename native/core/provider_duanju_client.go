@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -265,6 +266,29 @@ func duanjuReleaseStatus(raw string, total, current int) string {
 		return "ongoing"
 	}
 	return ""
+}
+
+var (
+	duanjuCardEpisodeSuffixPattern = regexp.MustCompile(`(?:^|[^0-9])0*(\d{1,5})\s*(?:集|话|期)`)
+	duanjuCardEpisodePrefixPattern = regexp.MustCompile(`(?:更新至|更至|更新到|完结至|共|全)\s*0*(\d{1,5})(?:[^0-9]|$)`)
+)
+
+func duanjuCardEpisodeCount(raw string) int {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	if number := episodeIndex(raw, 0); number > 0 {
+		return number
+	}
+	for _, pattern := range []*regexp.Regexp{duanjuCardEpisodeSuffixPattern, duanjuCardEpisodePrefixPattern} {
+		if matches := pattern.FindStringSubmatch(raw); len(matches) > 1 {
+			if number, err := strconv.Atoi(matches[1]); err == nil && number > 0 && number <= 100000 {
+				return number
+			}
+		}
+	}
+	return 0
 }
 
 func duanjuEpisodeNumber(raw string, fallback int) int {

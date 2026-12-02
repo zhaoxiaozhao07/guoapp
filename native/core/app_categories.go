@@ -74,8 +74,6 @@ func (engine *nativeEngine) nativeCategories(ctx context.Context, source string,
 		return all, nil
 	case sourceHuangguoAI:
 		return append(all, nativeAICategories...), nil
-	case sourceHuangdou:
-		return all, nil
 	}
 	engine.mu.Lock()
 	cached := append([]nativeCategory{}, engine.categoryOptions[source]...)

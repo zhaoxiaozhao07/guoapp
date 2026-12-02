@@ -41,8 +41,6 @@ func (d *Downloader) fetchDuanjuCatalogPage(ctx context.Context, source string, 
 		return d.fetchFanguoCatalogPage(ctx, page, category)
 	case sourceGuanguo:
 		return d.fetchGuanguoCatalogPage(ctx, page, category)
-	case sourceHeguo:
-		return d.fetchHeguoCatalogPage(ctx, page, category)
 	case sourceXingguo:
 		return d.fetchXingguoCatalogPage(ctx, page, category)
 	case sourceNiuguo:
@@ -64,8 +62,6 @@ func (d *Downloader) fetchDuanjuDetail(ctx context.Context, source, sourceID str
 		return d.fetchFanguoDetail(ctx, sourceID)
 	case sourceGuanguo:
 		return d.fetchGuanguoDetail(ctx, sourceID)
-	case sourceHeguo:
-		return d.fetchHeguoDetail(ctx, sourceID)
 	case sourceXingguo:
 		return d.fetchXingguoDetail(ctx, sourceID)
 	case sourceNiuguo:
@@ -87,8 +83,6 @@ func (d *Downloader) searchDuanju(ctx context.Context, source, query string) ([]
 		return d.searchFanguo(ctx, query)
 	case sourceGuanguo:
 		return d.searchGuanguo(ctx, query)
-	case sourceHeguo:
-		return d.searchHeguo(ctx, query)
 	case sourceXingguo:
 		return d.searchXingguo(ctx, query)
 	case sourceNiuguo:
@@ -113,8 +107,6 @@ func (d *Downloader) resolveDuanjuMedia(ctx context.Context, task Task) (provide
 	source := canonicalProviderSource(task.Chapter.Source)
 	name := duanjuSourceName(source)
 	switch source {
-	case sourceHeguo:
-		return d.resolveHeguoMedia(ctx, task)
 	case sourceNiuguo:
 		return d.resolveNiuguoMedia(ctx, task)
 	case sourceFaguo:

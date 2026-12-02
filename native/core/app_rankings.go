@@ -86,6 +86,11 @@ func (engine *nativeEngine) nativeRanking(ctx context.Context, input nativeInput
 		if old, found := library[drama.ID]; found {
 			drama = mergeNativeDrama(old, drama)
 		}
+		if drama.Episodes <= 0 {
+			if count := engine.episodeCounts[drama.ID]; count > 0 {
+				drama.Episodes = count
+			}
+		}
 		items = append(items, item{Rank: row.Rank, Drama: drama, Metric: row.Metric})
 	}
 	return map[string]any{"boardId": page.BoardID, "page": page.Page, "items": items,

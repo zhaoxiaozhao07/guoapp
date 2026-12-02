@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'follow_state.dart';
 import 'models.dart';
 import 'episode_browser.dart';
 import 'playback_preferences.dart';
@@ -25,6 +26,8 @@ class PlayerMenu extends StatefulWidget {
     required this.onEpisode,
     required this.onPreferences,
     required this.onFavorite,
+    this.followState,
+    this.onFollowStatus,
     this.showDanmaku = false,
     this.danmakuStatus = '',
     this.onRetryDanmaku,
@@ -41,6 +44,8 @@ class PlayerMenu extends StatefulWidget {
   final int actualQuality;
   final bool local;
   final bool favorite;
+  final FollowState? followState;
+  final Future<void> Function(FollowStatus)? onFollowStatus;
   final bool mobile;
   final bool showDanmaku;
   final String danmakuStatus;
@@ -293,6 +298,26 @@ class _PlayerMenuState extends State<PlayerMenu> {
                   ),
           ),
           const SizedBox(height: 8),
+          if (widget.onFollowStatus != null) ...[
+            const Text('追剧与观看状态'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final status in FollowStatus.values)
+                  ChoiceChip(
+                    key: ValueKey('player-menu-follow-${status.name}'),
+                    label: Text(status.label),
+                    selected: widget.followState?.status == status,
+                    onSelected: _busy
+                        ? null
+                        : (_) => _run(() => widget.onFollowStatus!(status)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           OutlinedButton.icon(
             key: const ValueKey('player-favorite'),
             onPressed: _busy ? null : () => _run(widget.onFavorite),

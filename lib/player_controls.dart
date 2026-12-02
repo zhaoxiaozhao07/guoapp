@@ -69,6 +69,7 @@ class PlayerControls extends StatefulWidget {
     this.onPush,
     this.onPictureInPicture,
     this.enhancement,
+    this.topAction,
   });
 
   final Player player;
@@ -100,6 +101,7 @@ class PlayerControls extends StatefulWidget {
   final Future<void> Function()? onPush;
   final Future<void> Function()? onPictureInPicture;
   final VideoEnhancementController? enhancement;
+  final Widget? topAction;
 
   @override
   State<PlayerControls> createState() => _PlayerControlsState();
@@ -423,15 +425,19 @@ class _PlayerControlsState extends State<PlayerControls> {
                   ? Icons.arrow_back_rounded
                   : Icons.arrow_back_ios_new_rounded,
             ),
-            if (!compact)
+            if (!compact) ...[
               Expanded(
                 child: Text(
                   widget.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-              )
-            else
+              ),
+              if (widget.topAction != null) ...[
+                const SizedBox(width: 8),
+                widget.topAction!,
+              ],
+            ] else
               const Spacer(),
             if (compact)
               _overlayIconButton(

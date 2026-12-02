@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -30,11 +29,6 @@ func (d *Downloader) providerBaseURL(source string) string {
 	case sourceHuangguoAI:
 		configured, fallback = d.cfg.HuangguoAIURL, huangguoAIBaseURL
 		if configured != "" && huangguoAIIsDeprecatedRoute(configured) {
-			configured = ""
-		}
-	case sourceHuangdou:
-		configured, fallback = d.cfg.HuangdouURL, huangdouBaseURL
-		if configured != "" && huangdouIsDeprecatedRoute(configured) {
 			configured = ""
 		}
 	case sourceHongguo:
@@ -63,8 +57,6 @@ func providerSourceForURL(raw string) string {
 	switch {
 	case host == "huangguoai.ai" || huangguoAIIsContentHost(host):
 		return sourceHuangguoAI
-	case huangdouIsKnownHost(host):
-		return sourceHuangdou
 	case host == "hongguoduanju.com" || host == "www.hongguoduanju.com":
 		return sourceHongguo
 	case host == "huangju.net" || host == "www.huangju.net" || host == "api.huangju.net":
@@ -167,21 +159,6 @@ func (d *Downloader) resolveProviderMedia(ctx context.Context, task Task) (provi
 		}
 	}
 	media := providerMedia{URL: chapter.VideoURL, Referer: firstNonEmpty(chapter.Referer, d.providerBaseURL(chapter.Source)+"/")}
-	if chapter.Source == sourceHuangdou {
-		_, sourceID, valid := splitProviderDramaID(task.DramaID)
-		if valid {
-			sequence, err := strconv.Atoi(chapter.EpisodeString(task.Index))
-			if err != nil || sequence < 1 {
-				return providerMedia{}, fmt.Errorf("黄豆集数无效")
-			}
-			client := newHuangdouAPIClient(d)
-			media, err = d.resolveHuangdouPlayback(ctx, client, sourceID, sequence)
-			if err != nil {
-				return providerMedia{}, err
-			}
-			media.Referer = client.host + "/home"
-		}
-	}
 	if chapter.PageURL != "" && chapter.Source == sourceHuangguoAI {
 		responses := &playbackResponseURLs{}
 		pageContext := context.WithValue(ctx, playbackResponseURLsKey{}, responses)

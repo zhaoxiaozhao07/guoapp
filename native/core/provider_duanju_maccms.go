@@ -145,11 +145,19 @@ func maccmsCardCover(card *html.Node, pageURL string) string {
 }
 
 func maccmsCardTitle(card *html.Node) string {
+	for _, name := range []string{"MTagBookList_bookName", "SecondList_bookName", "vodlist__title", "module-poster-item-title"} {
+		if node := providerHTMLFirstClass(card, name); node != nil {
+			if text := providerHTMLText(node); text != "" {
+				return text
+			}
+		}
+	}
 	for _, attribute := range []string{"title", "alt"} {
 		for _, node := range providerHTMLNodes(card, func(node *html.Node) bool {
 			return node.Data == "a" || node.Data == "img"
 		}) {
-			if text := strings.TrimSpace(providerHTMLAttr(node, attribute)); text != "" {
+			if text := strings.TrimSpace(providerHTMLAttr(node, attribute)); text != "" &&
+				text != "全集" && text != "更新全集" && text != "已完结" && text != "全集完结" {
 				return text
 			}
 		}
@@ -176,14 +184,36 @@ func maccmsCardLink(card *html.Node, base string) string {
 }
 
 func maccmsCardRemark(card *html.Node) string {
-	for _, name := range []string{"meta-post-type2", "imagelabel", "module-item-note", "pic-text", "lastChapter", "SecondList_totalChapterNum", "SecondList_bookType"} {
-		if node := providerHTMLFirstClass(card, name); node != nil {
-			if text := providerHTMLText(node); text != "" {
-				return text
+	fallback := ""
+	consider := func(text string) string {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return ""
+		}
+		if duanjuCardEpisodeCount(text) > 0 {
+			return text
+		}
+		if fallback == "" {
+			fallback = text
+		}
+		return ""
+	}
+	for _, name := range []string{
+		"imagelabel-bottom-right", "meta-post-type2", "module-item-note", "pic-text",
+		"lastChapter", "SecondList_totalChapterNum", "imagelabel", "badge", "text-muted", "SecondList_bookType",
+	} {
+		for _, node := range providerHTMLNodes(card, maccmsClassMatcher(name)) {
+			if matched := consider(providerHTMLText(node)); matched != "" {
+				return matched
 			}
 		}
 	}
-	return ""
+	for _, image := range providerHTMLNodes(card, func(node *html.Node) bool { return node.Data == "img" }) {
+		if matched := consider(providerHTMLAttr(image, "alt")); matched != "" {
+			return matched
+		}
+	}
+	return fallback
 }
 
 func maccmsCards(document *html.Node, source, base string) []Drama {
@@ -221,7 +251,7 @@ func maccmsCards(document *html.Node, source, base string) []Drama {
 			Title:        title,
 			Cover:        maccmsCardCover(card, link),
 			Remark:       remark,
-			EpisodeCount: json.Number(strconv.Itoa(duanjuEpisodeNumber(remark, 0))),
+			EpisodeCount: json.Number(strconv.Itoa(duanjuCardEpisodeCount(remark))),
 			ChannelName:  duanjuSourceName(source),
 		})
 	}
@@ -262,7 +292,7 @@ func maccmsAnchorCards(document *html.Node) []*html.Node {
 var maccmsCardClasses = []string{
 	"col-lg-2", "col-xl-2", "module-item", "module-poster-item", "public-list-box",
 	"videoBox", "detail-list-item", "col-md-6", "col-6", "listItem", "FeaturedList_featuredItem",
-	"BrowseList_listItem", "SecondList_secondListItem", "vodlist__item", "vodlist__box", "v_list",
+	"BrowseList_listItem", "SecondList_secondListItem", "MTagBookList_tagBookItem", "vodlist__item", "vodlist__box", "v_list",
 	"entry-wrapper", "TagBookList_tagItem",
 }
 

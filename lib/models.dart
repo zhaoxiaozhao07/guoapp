@@ -34,7 +34,6 @@ class SourceSite {
     SourceSite('maoguo', '猫果', '七猫短剧 · 签名接口'),
     SourceSite('fanguo', '饭果', '西饭短剧 · 搜索接口'),
     SourceSite('guanguo', '观果', '围观短剧 · 高清接口'),
-    SourceSite('heguo', '河果', '河马剧场 · 网页接口'),
     SourceSite('xingguo', '星果', '星星短剧 · 连载接口'),
     SourceSite('huaguo', '花果', '花生短剧 · 网页目录'),
     SourceSite('wangguo', '网果', '短剧网站 · 网页目录'),
@@ -44,7 +43,6 @@ class SourceSite {
   ];
   static const knownValues = [
     hongguo,
-    SourceSite('huangdou', '黄豆', '精选短剧'),
     SourceSite('huangju', '剧果', '热门 · 最新 · 分类短剧'),
     SourceSite('yeguo', '野果', '分类短剧 · 在线搜索'),
     SourceSite('huangguoai', '黄果 AI', 'AI 短剧'),
@@ -158,9 +156,7 @@ class Drama {
     category: json['category'] as String? ?? '',
     vip: json['vip'] == true
         ? true
-        : json['vip'] == false &&
-              (json['source'] != 'huangdou' ||
-                  intValue(json['metadataSchema']) >= 1)
+        : json['vip'] == false
         ? false
         : null,
     heat: json['heat']?.toString() ?? '',
@@ -473,17 +469,4 @@ List<Map<String, dynamic>> readJsonList(String? value) {
   }
 }
 
-String sourcePaywallText(Drama drama) {
-  final label = drama.paywallLabel;
-  switch (drama.source) {
-    case 'huangdou':
-      if (drama.vipWatchableStatus == false && label.isNotEmpty) {
-        return '$label · 需站内单独购买';
-      }
-      if (label.isNotEmpty) return label;
-      if (drama.vipStatus == null) return 'VIP 状态待补齐';
-      return drama.vip ? 'VIP 内容' : '免费内容';
-    default:
-      return label;
-  }
-}
+String sourcePaywallText(Drama drama) => drama.paywallLabel;

@@ -11,7 +11,6 @@ const (
 	sourceMaoguo  = "maoguo"
 	sourceFanguo  = "fanguo"
 	sourceGuanguo = "guanguo"
-	sourceHeguo   = "heguo"
 	sourceXingguo = "xingguo"
 	sourceHuaguo  = "huaguo"
 	sourceNiuguo  = "niuguo"
@@ -31,7 +30,6 @@ var (
 	maoguoReadURL   = "https://api-read.qmplaylet.com"
 	fanguoBaseURL   = "https://xifan-api-cn.youlishipin.com"
 	guanguoBaseURL  = "https://api.drama.9ddm.com"
-	heguoBaseURL    = "https://www.kuaikaw.cn"
 	xingguoBaseURL  = "http://read.api.duodutek.com"
 	huaguoBaseURL   = "https://www.zywest263.com"
 	niuguoBaseURL   = "https://ccc.chaojichaojichanga.com:35620"
@@ -60,7 +58,6 @@ var duanjuProviderCatalog = []duanjuSourceSpec{
 	{ID: sourceMaoguo, Name: "猫果", Base: maoguoBaseURL, Kind: "api", Searcher: true},
 	{ID: sourceFanguo, Name: "饭果", Base: fanguoBaseURL, Kind: "api", Searcher: true},
 	{ID: sourceGuanguo, Name: "观果", Base: guanguoBaseURL, Kind: "api", Searcher: true, Paged: true},
-	{ID: sourceHeguo, Name: "河果", Base: heguoBaseURL, Kind: "next", Searcher: true},
 	{ID: sourceXingguo, Name: "星果", Base: xingguoBaseURL, Kind: "api", Searcher: true},
 	{ID: sourceHuaguo, Name: "花果", Base: huaguoBaseURL, Kind: "maccms", Searcher: true, Paged: true},
 	{ID: sourceWangguo, Name: "网果", Base: wangguoBaseURL, Kind: "maccms"},
@@ -81,18 +78,11 @@ func duanjuPlainText(raw string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-const (
-	heguoSearchPath       = "/seo/video/6007"
-	heguoSearchPName      = "www.kuaikaw.cn"
-	heguoSearchSourceType = 1
-)
-
 var duanjuSourceAliases = map[string]string{
 	"yaguo": "yaguo", "xingya": sourceYaguo, "星芽": sourceYaguo, "app.whjzjx.cn": sourceYaguo,
 	"maoguo": "maoguo", "qimao": sourceMaoguo, "七猫": sourceMaoguo, "api-store.qmplaylet.com": sourceMaoguo,
 	"fanguo": "fanguo", "xifan": sourceFanguo, "西饭": sourceFanguo, "xifan-api-cn.youlishipin.com": sourceFanguo,
 	"guanguo": "guanguo", "weiguan": sourceGuanguo, "围观": sourceGuanguo, "api.drama.9ddm.com": sourceGuanguo,
-	"heguo": "heguo", "hema": sourceHeguo, "河马": sourceHeguo, "www.kuaikaw.cn": sourceHeguo, "kuaikaw.cn": sourceHeguo,
 	"xingguo": "xingguo", "xingxing": sourceXingguo, "星星": sourceXingguo, "read.api.duodutek.com": sourceXingguo,
 	"huaguo": "huaguo", "huasheng": sourceHuaguo, "花生": sourceHuaguo, "www.zywest263.com": sourceHuaguo,
 	"niuguo": "niuguo", "niuniu": sourceNiuguo, "牛牛": sourceNiuguo,
@@ -149,8 +139,6 @@ func duanjuSourceForHost(host string) string {
 		return sourceFanguo
 	case host == "api.drama.9ddm.com":
 		return sourceGuanguo
-	case host == "www.kuaikaw.cn" || host == "kuaikaw.cn":
-		return sourceHeguo
 	case host == "read.api.duodutek.com":
 		return sourceXingguo
 	case host == "www.zywest263.com" || host == "zywest263.com":
@@ -178,7 +166,7 @@ func validDuanjuCategory(source, category string) bool {
 		return false
 	}
 	switch canonicalProviderSource(source) {
-	case sourceHeguo, sourceXingguo, sourceYaguo, sourceMaoguo, sourceNiuguo:
+	case sourceXingguo, sourceYaguo, sourceMaoguo, sourceNiuguo:
 		return webProviderNumericID.MatchString(strings.SplitN(category, "-", 2)[0])
 	case sourceFanguo, sourceGuanguo:
 		return true
@@ -232,18 +220,6 @@ var duanjuStaticCategories = map[string][]duanjuCategory{
 		{ID: "3", Name: "电视剧"},
 		{ID: "4", Name: "动漫"},
 		{ID: "5", Name: "综艺"},
-	},
-	sourceHeguo: {
-		{ID: "462", Name: "甜宠"},
-		{ID: "1102", Name: "古装仙侠"},
-		{ID: "1145", Name: "现代言情"},
-		{ID: "1170", Name: "青春"},
-		{ID: "585", Name: "豪门恩怨"},
-		{ID: "417-464", Name: "逆袭"},
-		{ID: "439-465", Name: "重生"},
-		{ID: "1159", Name: "系统"},
-		{ID: "1147", Name: "总裁"},
-		{ID: "943", Name: "职场商战"},
 	},
 	sourcePiguo: {
 		{ID: "67", Name: "爽剧"},

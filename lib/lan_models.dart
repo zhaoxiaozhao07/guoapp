@@ -80,7 +80,7 @@ class LanConnection {
   bool autoSync;
 }
 
-const lanLegacySources = {'hongguo', 'huangdou', 'huangguoai'};
+const lanLegacySources = {'hongguo', 'huangguoai'};
 
 Set<String> lanSources(Object? value, {bool advertised = false}) {
   if (value is! List ||

@@ -44,30 +44,3 @@ func TestProviderPaywallLabels(t *testing.T) {
 		}
 	}
 }
-
-func TestHuangdouEpisodePaywall(t *testing.T) {
-	detail := map[string]any{
-		"pay_type":      "money",
-		"episode_price": "48",
-		"free_episodes": "0",
-	}
-	paid := huangdouEpisodePaywall(detail, map[string]any{"seq": "1", "type": "coin", "price": "48"}, 1)
-	if !paid.Required || paid.Price != 48 || paid.PayType != "money" {
-		t.Fatalf("paid episode not detected: %+v", paid)
-	}
-	bought := huangdouEpisodePaywall(detail, map[string]any{"seq": "1", "type": "coin", "price": "48", "bought": true}, 1)
-	if bought.Required || !bought.Bought {
-		t.Fatalf("purchased episode marked as locked: %+v", bought)
-	}
-	free := huangdouEpisodePaywall(detail, map[string]any{"seq": "2", "type": "free"}, 2)
-	if free.Required {
-		t.Fatalf("free episode marked as paid: %+v", free)
-	}
-	vipOnly := huangdouEpisodePaywall(map[string]any{"pay_type": "vip", "free_episodes": "2"}, nil, 3)
-	if !vipOnly.Required || vipOnly.PayType != payTypeVIP {
-		t.Fatalf("vip episode not detected: %+v", vipOnly)
-	}
-	if huangdouEpisodePaywall(map[string]any{"pay_type": "vip", "free_episodes": "2"}, nil, 1).Required {
-		t.Fatal("episode inside the free window marked as paid")
-	}
-}

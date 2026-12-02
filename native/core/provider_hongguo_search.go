@@ -264,6 +264,11 @@ func (downloader *Downloader) fetchHongguoSearchNames(ctx context.Context, keywo
 		}
 		drama := hongguoDramaFromAny(map[string]any{"video_data": video, "name": record.Name, "keyword": record.Keyword}, "短剧")
 		if drama.ID != "" && drama.DisplayTitle() != drama.SourceID {
+			if valueEmpty(drama.TotalEpisode) && valueEmpty(drama.EpisodeCount) {
+				if cached := downloader.hongguoCachedDrama(drama); cached.ID == drama.ID {
+					drama = mergeDramaMetadata(drama, cached)
+				}
+			}
 			dramas = append(dramas, drama)
 		}
 	}

@@ -29,13 +29,13 @@ func duanjuFixtureDownloader(t *testing.T, handler http.HandlerFunc) (*Downloade
 }
 
 func TestDuanjuRegistryKeepsDistinctIdentitiesFromExistingSources(t *testing.T) {
-	existing := []string{sourceHongguo, sourceHuangdou, sourceHuangju, sourceYeguo, sourceHuangguoAI, sourceDSD}
+	existing := []string{sourceHongguo, sourceHuangju, sourceYeguo, sourceHuangguoAI, sourceDSD}
 	seen := map[string]bool{}
 	for _, source := range existing {
 		seen[source] = true
 	}
-	if len(duanjuProviderCatalog) != 11 {
-		t.Fatalf("duanju catalog should register 11 sources, got %d", len(duanjuProviderCatalog))
+	if len(duanjuProviderCatalog) != 10 {
+		t.Fatalf("duanju catalog should register 10 sources, got %d", len(duanjuProviderCatalog))
 	}
 	for _, spec := range duanjuProviderCatalog {
 		if seen[spec.ID] {
@@ -272,38 +272,8 @@ func firstNumericTail(address string) string {
 	return ""
 }
 
-func TestDuanjuHeguoParsesNextDataWrappedResponses(t *testing.T) {
-	d, server := duanjuFixtureDownloader(t, func(writer http.ResponseWriter, request *http.Request) {
-		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if strings.Contains(request.URL.Path, "/drama/") {
-			_, _ = writer.Write([]byte(`<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"bookInfoVo":{"bookId":9001,"title":"河马样本","coverWap":"https://pic.example.cn/a.jpg","introduction":"简介","statusDesc":"已完结","totalChapterNum":2,"categoryList":[{"name":"甜宠"}]},"chapterList":[{"chapterId":"c1","chapterName":"第1集"},{"chapterId":"c2","chapterName":"第2集"}]}}}</script></html>`))
-			return
-		}
-		_, _ = writer.Write([]byte(`<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"page":1,"pages":3,"bookList":[{"bookId":9001,"bookName":"河马样本","coverWap":"https://pic.example.cn/a.jpg","statusDesc":"连载中","totalChapterNum":30}]}}}</script></html>`))
-	})
-	d.providerHosts[sourceHeguo] = server.URL
-
-	items, more, err := d.fetchHeguoCatalogPage(context.Background(), 1, "462")
-	if err != nil || len(items) != 1 || !more {
-		t.Fatalf("heguo catalog failed: %+v %v", items, err)
-	}
-	if items[0].ID != "heguo:9001" || items[0].Source != sourceHeguo {
-		t.Fatalf("heguo identity is wrong: %+v", items[0])
-	}
-	drama, chapters, err := d.fetchHeguoDetail(context.Background(), "9001")
-	if err != nil || len(chapters) != 2 {
-		t.Fatalf("heguo detail failed: %+v %v", chapters, err)
-	}
-	if chapters[0].PageURL == "" || chapters[0].VideoURL != "" {
-		t.Fatalf("heguo chapters must defer media resolution: %+v", chapters[0])
-	}
-	if drama.ReleaseStatus != "finished" || drama.EpisodeCount != json.Number("2") {
-		t.Fatalf("heguo drama metadata is wrong: %+v", drama)
-	}
-}
-
 func TestDuanjuSearchSupportMatchesReferenceScripts(t *testing.T) {
-	supported := []string{sourceYaguo, sourceMaoguo, sourceFanguo, sourceGuanguo, sourceHeguo, sourceXingguo, sourceHuaguo, sourceFaguo, sourcePiguo, sourceWuguo}
+	supported := []string{sourceYaguo, sourceMaoguo, sourceFanguo, sourceGuanguo, sourceXingguo, sourceHuaguo, sourceFaguo, sourcePiguo, sourceWuguo}
 	for _, source := range supported {
 		if !duanjuSupportsSearch(source) {
 			t.Fatalf("%s should support online search", source)
@@ -312,7 +282,7 @@ func TestDuanjuSearchSupportMatchesReferenceScripts(t *testing.T) {
 	if duanjuSupportsSearch(sourceWangguo) || duanjuSupportsPaging(sourceWangguo) {
 		t.Fatal("wangguo search should stay downgraded to local filtering")
 	}
-	if duanjuSupportsSearch("shuangguo") || duanjuSupportsSearch("muguo") {
+	if duanjuSupportsSearch("heguo") || duanjuSupportsSearch("shuangguo") || duanjuSupportsSearch("muguo") {
 		t.Fatal("removed sources must not advertise search")
 	}
 	if duanjuSupportsSearch(sourceHongguo) {
@@ -323,7 +293,7 @@ func TestDuanjuSearchSupportMatchesReferenceScripts(t *testing.T) {
 			t.Fatalf("%s should support paging", source)
 		}
 	}
-	for _, source := range []string{sourceHeguo, sourceXingguo, sourceMaoguo, sourceFanguo} {
+	for _, source := range []string{sourceXingguo, sourceMaoguo, sourceFanguo} {
 		if duanjuSupportsPaging(source) {
 			t.Fatalf("%s reference script is single page", source)
 		}
@@ -373,7 +343,7 @@ func TestDuanjuRejectsMismatchedSourceIDsAndCategories(t *testing.T) {
 	if validDuanjuCategory(sourceGuanguo, "../etc") || validDuanjuCategory(sourceMaoguo, "a|b") {
 		t.Fatal("duanju accepted an invalid category")
 	}
-	if !validDuanjuCategory(sourceGuanguo, "462") || !validDuanjuCategory(sourceHeguo, "417-464") {
+	if !validDuanjuCategory(sourceGuanguo, "462") || !validDuanjuCategory(sourceXingguo, "1287") {
 		t.Fatal("duanju rejected a valid numeric category")
 	}
 	if !validDuanjuCategory(sourceFanguo, "都市") {
@@ -453,8 +423,8 @@ func TestDuanjuSearchCoverageMatchesImplementedSources(t *testing.T) {
 			t.Fatalf("%s should report search support", spec.ID)
 		}
 	}
-	if !duanjuSupportsSearch(sourceHeguo) || !duanjuSupportsSearch(sourceXingguo) {
-		t.Fatal("heguo and xingguo search must be advertised")
+	if !duanjuSupportsSearch(sourceXingguo) {
+		t.Fatal("xingguo search must be advertised")
 	}
 	engine := sourceFixtureEngine(t, func(request *http.Request) (*http.Response, error) {
 		t.Fatalf("wangguo local search must not issue network request: %s", request.URL.String())
@@ -467,42 +437,6 @@ func TestDuanjuSearchCoverageMatchesImplementedSources(t *testing.T) {
 	page, err := engine.nativeCatalog(context.Background(), nativeInput{Source: sourceWangguo, Query: "都市", Page: 1})
 	if err != nil || !page.LocalSearch || len(page.Items) != 1 || page.Items[0].ID != "wangguo:1" {
 		t.Fatalf("wangguo local search fallback failed: page=%+v err=%v", page, err)
-	}
-}
-
-func TestDuanjuHeguoSearchBuildsDocumentedRequest(t *testing.T) {
-	var gotPath, gotMethod, gotPName, gotBody string
-	d, server := duanjuFixtureDownloader(t, func(writer http.ResponseWriter, request *http.Request) {
-		gotPath, gotMethod, gotPName = request.URL.Path, request.Method, request.Header.Get("pname")
-		payload, _ := io.ReadAll(request.Body)
-		gotBody = string(payload)
-		writer.Header().Set("Content-Type", "application/json")
-		_, _ = writer.Write([]byte(`{"retCode":0,"data":{"isMore":1,"totalSize":1,"bookList":[{"bookId":"41000131810","bookName":"雪夜逃婚","coverWap":"https://seoali.zqkanshu.com/a.jpg","totalChapterNum":"28","statusDesc":"完本"}]}}`))
-	})
-	d.providerHosts[sourceHeguo] = server.URL
-
-	items, err := d.searchHeguo(context.Background(), "都市")
-	if err != nil || len(items) != 1 {
-		t.Fatalf("heguo search failed: %+v %v", items, err)
-	}
-	if gotPath != heguoSearchPath || gotMethod != http.MethodPost || gotPName != heguoSearchPName {
-		t.Fatalf("heguo search request is wrong: %s %s pname=%s", gotMethod, gotPath, gotPName)
-	}
-	var sent map[string]any
-	if json.Unmarshal([]byte(gotBody), &sent) != nil {
-		t.Fatalf("heguo search body is not json: %q", gotBody)
-	}
-	if sent["keyword"] != "都市" {
-		t.Fatalf("heguo search keyword is wrong: %v", sent)
-	}
-	if index, _ := sent["index"].(float64); int(index) != 1 {
-		t.Fatalf("heguo search index is wrong: %v", sent["index"])
-	}
-	if sourceType, _ := sent["sourceType"].(float64); int(sourceType) != heguoSearchSourceType {
-		t.Fatalf("heguo search sourceType is wrong: %v", sent["sourceType"])
-	}
-	if items[0].Title != "雪夜逃婚" || items[0].SourceID != "41000131810" {
-		t.Fatalf("heguo search item is wrong: %+v", items[0])
 	}
 }
 
@@ -532,9 +466,6 @@ func TestDuanjuXingguoSearchUsesKeyParameter(t *testing.T) {
 
 func TestDuanjuSearchRejectsBlankKeyword(t *testing.T) {
 	d, _ := duanjuFixtureDownloader(t, func(writer http.ResponseWriter, request *http.Request) {})
-	if _, err := d.searchHeguo(context.Background(), "   "); err == nil {
-		t.Fatal("heguo search must reject a blank keyword")
-	}
 	if _, err := d.searchXingguo(context.Background(), "   "); err == nil {
 		t.Fatal("xingguo search must reject a blank keyword")
 	}

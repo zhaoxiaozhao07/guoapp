@@ -259,6 +259,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _danmaku = DanmakuController(widget.repository)
       ..setEnabled(_danmakuEnabled);
     widget.store.addListener(_accessChanged);
+    widget.store.libraryChanges.addListener(_libraryChanged);
     _player =
         _playerFactory?.call() ??
         Player(
@@ -472,6 +473,23 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   static String _normalizedForMatch(String value) =>
       value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+
+  @override
+  void didUpdateWidget(PlayerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      oldWidget.store.removeListener(_accessChanged);
+      oldWidget.store.libraryChanges.removeListener(_libraryChanged);
+      widget.store.addListener(_accessChanged);
+      widget.store.libraryChanges.addListener(_libraryChanged);
+    }
+  }
+
+  void _libraryChanged() {
+    if (!mounted || _closed) return;
+    _menuRevision.value++;
+    setState(() {});
+  }
 
   void _accessChanged() {
     if (!_closed &&
@@ -1419,6 +1437,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           animation: Listenable.merge([
             _menuRevision,
             widget.store,
+            widget.store.libraryChanges,
             _danmaku,
             _preloader,
           ]),
@@ -1433,6 +1452,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               actualQuality: _plan?.quality ?? 0,
               local: _plan?.local == true,
               favorite: widget.store.isFavorite(widget.detail.drama.id),
+              followState: widget.store.following(widget.detail.drama.id),
               mobile: _mobile,
               onEpisode: (index) => Navigator.pop(menuContext, index),
               onPreferences: _setPreferences,
@@ -1445,8 +1465,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                 unawaited(_enhancement.toggleCompare());
                 Navigator.pop(menuContext);
               },
-              onFavorite: () =>
-                  widget.store.toggleFavorite(widget.detail.drama),
+              onFollowStatus: (status) async {
+                if (_profileEpoch != widget.store.profileEpoch) return;
+                await widget.store.setFollowStatus(widget.detail.drama, status);
+              },
+              onFavorite: () async {
+                if (_profileEpoch != widget.store.profileEpoch) return;
+                await widget.store.toggleFavorite(widget.detail.drama);
+              },
             ),
           ),
         ),
@@ -1587,6 +1613,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     LanController.current?.detachPlayback(_lanIdentity);
     widget.handoff?.fail('接收端已退出播放');
     widget.store.removeListener(_accessChanged);
+    widget.store.libraryChanges.removeListener(_libraryChanged);
     _danmaku.dispose();
     _preloader.dispose();
     _generation++;
@@ -1707,6 +1734,24 @@ class _PlayerScreenState extends State<PlayerScreen>
                       overflow: TextOverflow.ellipsis,
                     ),
                     actions: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Center(
+                          child: _followStatusMenuButton(
+                            widget.detail.drama,
+                            key: const ValueKey('player-desktop-follow-status'),
+                            compact: true,
+                            onOpened: _interactions.cancel,
+                            onClosed: _playerFocus.requestFocus,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('player-desktop-settings'),
+                        tooltip: '播放设置',
+                        onPressed: () => _openPanel(PlayerMenuSection.settings),
+                        icon: const Icon(Icons.tune_rounded),
+                      ),
                       IconButton(
                         tooltip: '旋转与全屏',
                         onPressed: _rotate,
@@ -1740,7 +1785,21 @@ class _PlayerScreenState extends State<PlayerScreen>
                               ),
                               SizedBox(
                                 width: desktop ? 312 : 210,
-                                child: _episodePanel(),
+                                child: desktop
+                                    ? DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          border: Border(
+                                            left: BorderSide(
+                                              color: theme
+                                                  .colorScheme
+                                                  .outlineVariant
+                                                  .withValues(alpha: .45),
+                                            ),
+                                          ),
+                                        ),
+                                        child: _playbackSidePanel(),
+                                      )
+                                    : _episodePanel(),
                               ),
                             ],
                           );
@@ -1754,7 +1813,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 width: double.infinity,
                                 child: _videoPane(context),
                               ),
-                              Expanded(child: _mobilePlaybackPanel()),
+                              Expanded(child: _playbackSidePanel()),
                             ],
                           );
                         }
@@ -1767,7 +1826,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               width: double.infinity,
                               child: _videoPane(context),
                             ),
-                            Expanded(child: _episodePanel()),
+                            Expanded(child: _playbackSidePanel()),
                           ],
                         );
                       },
@@ -1838,6 +1897,16 @@ class _PlayerScreenState extends State<PlayerScreen>
             onPush: widget.mediaId == null ? _pushToDevice : null,
             onPictureInPicture: _canUsePictureInPicture
                 ? _enterPictureInPicture
+                : null,
+            topAction: _showFullscreen
+                ? _followStatusMenuButton(
+                    widget.detail.drama,
+                    key: const ValueKey('player-fullscreen-follow-status'),
+                    compact: true,
+                    overlay: true,
+                    onOpened: _beginOverlayMenu,
+                    onClosed: _endOverlayMenu,
+                  )
                 : null,
             onPrevious: _index > 0 ? () => _play(_index - 1) : null,
             onNext: _index + 1 < widget.detail.episodes.length
@@ -1977,7 +2046,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
-  Widget _mobilePlaybackPanel() {
+  Widget _playbackSidePanel() {
     final colors = Theme.of(context).colorScheme;
     return ColoredBox(
       color: Theme.of(context).scaffoldBackgroundColor,
@@ -2080,67 +2149,76 @@ class _PlayerScreenState extends State<PlayerScreen>
               itemBuilder: (context, index) {
                 final drama = _recommendations[index];
                 final accent = Theme.of(context).colorScheme.primary;
-                return InkWell(
-                  key: ValueKey('recommend-${drama.id}'),
-                  onTap: () => _openRecommendation(drama),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: SizedBox(
-                            width: 58,
-                            height: 82,
-                            child: DramaCover(
-                              drama: drama,
-                              repository: widget.repository,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                drama.title,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.3,
+                return AnimatedBuilder(
+                  animation: widget.repository.catalogUpdates,
+                  builder: (context, _) {
+                    final current = widget.repository.catalogUpdates.current(
+                      drama,
+                    );
+                    return InkWell(
+                      key: ValueKey('recommend-${drama.id}'),
+                      onTap: () => _openRecommendation(current),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: SizedBox(
+                                width: 58,
+                                height: 82,
+                                child: DramaCover(
+                                  drama: current,
+                                  repository: widget.repository,
                                 ),
                               ),
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  _recommendationChip(
-                                    SourceSite.byId(drama.source).name,
-                                    accent,
+                                  Text(
+                                    current.title,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.3,
+                                    ),
                                   ),
-                                  if (drama.episodes > 0)
-                                    _recommendationChip(
-                                      '共 ${drama.episodes} 集',
-                                      accent,
-                                    ),
-                                  if (drama.releaseStatus.isNotEmpty &&
-                                      drama.releaseStatus != 'unknown')
-                                    _recommendationChip(
-                                      drama.releaseLabel,
-                                      accent,
-                                    ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      _recommendationChip(
+                                        SourceSite.byId(current.source).name,
+                                        accent,
+                                      ),
+                                      if (current.episodes > 0)
+                                        _recommendationChip(
+                                          '共 ${current.episodes} 集',
+                                          accent,
+                                        ),
+                                      if (current.releaseStatus.isNotEmpty &&
+                                          current.releaseStatus != 'unknown')
+                                        _recommendationChip(
+                                          current.releaseLabel,
+                                          accent,
+                                        ),
+                                    ],
+                                  ),
                                 ],
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 );
               },
             ),
@@ -2319,11 +2397,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Widget _mobileSynopsis() {
-    final drama = widget.detail.drama;
+    final drama = widget.repository.catalogUpdates.current(widget.detail.drama);
     final colors = Theme.of(context).colorScheme;
+    final episodeCount = drama.episodes > 0
+        ? drama.episodes
+        : widget.detail.episodes.length;
     final meta = [
       SourceSite.byId(drama.source).name,
-      if (drama.episodes > 0) '共 ${drama.episodes} 集',
+      if (episodeCount > 0) '共 $episodeCount 集',
       if (drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown')
         drama.releaseLabel,
       if (drama.category.isNotEmpty) drama.category,
@@ -2380,7 +2461,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             ],
           ),
           const SizedBox(height: 10),
-          _mobileFollowControl(drama),
+          _followControls(drama),
           if (drama.tags.isNotEmpty) ...[
             const SizedBox(height: 10),
             Wrap(
@@ -2403,28 +2484,110 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
-  Widget _mobileFollowControl(Drama drama) {
+  void _beginOverlayMenu() {
+    _interactions.cancel();
+    if (mounted && !_closed && !_panelOpen) {
+      setState(() => _panelOpen = true);
+    }
+  }
+
+  void _endOverlayMenu() {
+    if (!mounted || _closed) return;
+    if (_panelOpen) {
+      setState(() => _panelOpen = false);
+    }
+    _playerFocus.requestFocus();
+  }
+
+  Future<void> _applyFollowAction(Drama drama, String value) async {
+    if (_profileEpoch != widget.store.profileEpoch) return;
+    if (value == 'remove') {
+      await saveUserChange(context, () => widget.store.toggleFavorite(drama));
+    } else if (value == 'read') {
+      await saveUserChange(
+        context,
+        () => widget.store.markUpdatesRead(drama.id),
+      );
+    } else {
+      final status = FollowStatus.values.firstWhere(
+        (status) => status.name == value,
+      );
+      await saveUserChange(
+        context,
+        () => widget.store.setFollowStatus(drama, status),
+      );
+    }
+    if (mounted && !_closed) setState(() {});
+  }
+
+  Widget _followControls(Drama drama) {
     final state = widget.store.following(drama.id);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _followStatusMenuButton(
+          drama,
+          key: const ValueKey('player-follow-status'),
+        ),
+        if (state != null && state.hasUpdates)
+          ActionChip(
+            key: const ValueKey('player-follow-mark-read'),
+            avatar: const Icon(Icons.done_all_rounded, size: 16),
+            label: Text(state.updateLabel),
+            onPressed: () => _applyFollowAction(drama, 'read'),
+          ),
+      ],
+    );
+  }
+
+  Widget _followStatusMenuButton(
+    Drama drama, {
+    required Key key,
+    bool compact = false,
+    bool overlay = false,
+    VoidCallback? onOpened,
+    VoidCallback? onClosed,
+  }) {
+    final state = widget.store.following(drama.id);
+    final colors = Theme.of(context).colorScheme;
+    final followed = state != null;
+    final icon = !followed
+        ? Icons.bookmark_add_outlined
+        : state.status == FollowStatus.watched
+        ? Icons.check_circle_outline_rounded
+        : Icons.bookmark_rounded;
+    final background = overlay
+        ? followed
+              ? colors.primary.withValues(alpha: .28)
+              : Colors.black.withValues(alpha: .42)
+        : followed
+        ? colors.secondaryContainer
+        : colors.surfaceContainerHighest;
+    final foreground = overlay
+        ? Colors.white.withValues(alpha: .94)
+        : followed
+        ? colors.onSecondaryContainer
+        : colors.onSurface;
+    final border = overlay
+        ? Border.all(
+            color: followed
+                ? colors.primary.withValues(alpha: .65)
+                : Colors.white.withValues(alpha: .16),
+          )
+        : null;
     return PopupMenuButton<String>(
-      key: const ValueKey('player-follow-status'),
+      key: key,
       tooltip: '追剧与观看状态',
+      onOpened: onOpened,
+      onCanceled: onClosed,
       onSelected: (value) async {
-        if (_profileEpoch != widget.store.profileEpoch) return;
-        if (value == 'remove') {
-          await saveUserChange(
-            context,
-            () => widget.store.toggleFavorite(drama),
-          );
-        } else {
-          final status = FollowStatus.values.firstWhere(
-            (status) => status.name == value,
-          );
-          await saveUserChange(
-            context,
-            () => widget.store.setFollowStatus(drama, status),
-          );
+        try {
+          await _applyFollowAction(drama, value);
+        } finally {
+          onClosed?.call();
         }
-        if (mounted && !_closed) setState(() {});
       },
       itemBuilder: (_) => [
         for (final status in FollowStatus.values)
@@ -2433,31 +2596,37 @@ class _PlayerScreenState extends State<PlayerScreen>
             checked: state?.status == status,
             child: Text(status.label),
           ),
+        if (state != null && state.hasUpdates)
+          const PopupMenuItem(value: 'read', child: Text('标记更新已读')),
         if (state != null)
           const PopupMenuItem(value: 'remove', child: Text('取消追剧')),
       ],
       child: Container(
-        constraints: const BoxConstraints(minHeight: 36),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        constraints: BoxConstraints(minHeight: compact ? 34 : 36),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 10 : 12,
+          vertical: compact ? 6 : 7,
+        ),
         decoration: BoxDecoration(
-          color: state == null
-              ? Theme.of(context).colorScheme.surfaceContainerHighest
-              : Theme.of(context).colorScheme.secondaryContainer,
-          borderRadius: BorderRadius.circular(10),
+          color: background,
+          borderRadius: BorderRadius.circular(overlay ? 18 : 10),
+          border: border,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              state == null
-                  ? Icons.bookmark_add_outlined
-                  : Icons.bookmark_rounded,
-              size: 18,
-            ),
+            Icon(icon, size: 18, color: foreground),
             const SizedBox(width: 6),
-            Text(state?.label ?? '加入追剧'),
+            Text(
+              state?.label ?? '加入追剧',
+              style: TextStyle(
+                fontSize: compact ? 13 : 14,
+                fontWeight: FontWeight.w600,
+                color: foreground,
+              ),
+            ),
             const SizedBox(width: 2),
-            const Icon(Icons.expand_more_rounded, size: 16),
+            Icon(Icons.expand_more_rounded, size: 16, color: foreground),
           ],
         ),
       ),

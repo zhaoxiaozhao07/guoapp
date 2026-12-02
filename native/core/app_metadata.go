@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"strings"
 	"time"
 )
 
 func nativeNeedsExtraMetadata(drama nativeDrama) bool {
-	return drama.Source == sourceHongguo && drama.OnlineDate == "" ||
-		drama.Source == sourceHuangdou && (drama.Heat == "" || drama.VIP == nil)
+	if !isHuangguoProviderSource(drama.Source) {
+		return false
+	}
+	return drama.Episodes <= 0 || drama.Source == sourceHongguo && drama.OnlineDate == ""
 }
 
 func (engine *nativeEngine) nativeExtraMetadata(ctx context.Context, drama nativeDrama) (nativeDrama, error) {
@@ -18,49 +19,86 @@ func (engine *nativeEngine) nativeExtraMetadata(ctx context.Context, drama nativ
 	if !valid {
 		return drama, errors.New("剧集信息无效")
 	}
+	if drama.Source == "" {
+		drama.Source, drama.SourceID = source, id
+	}
 	if !nativeNeedsExtraMetadata(drama) {
 		return drama, nil
+	}
+	if drama.Episodes <= 0 {
+		if cached, ok := engine.cachedDramaMetadata(drama.ID); ok && cached.Episodes > 0 {
+			drama = mergeNativeDrama(drama, cached)
+			if !nativeNeedsExtraMetadata(drama) {
+				return drama, nil
+			}
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.WithValue(ctx, backgroundCatalogKey{}, true), 15*time.Second)
 	defer cancel()
 	var raw Drama
+	var chapters []Chapter
+	var err error
 	switch source {
 	case sourceHongguo:
 		if !hongguoNumericID.MatchString(id) {
 			return drama, errors.New("红果剧集 ID 无效")
 		}
-		body, err := engine.downloader.fetchProviderText(ctx, hongguoBaseURL+"/detail?series_id="+url.QueryEscape(id), hongguoBaseURL+"/")
-		if err != nil {
-			return drama, err
+		if drama.Episodes <= 0 {
+			cached := engine.downloader.hongguoCachedDrama(Drama{ID: drama.ID, Title: drama.Title, Source: source})
+			if cached.ID == drama.ID {
+				drama = mergeNativeDrama(drama, nativeNormalize(cached))
+			}
 		}
-		raw, err = parseHongguoSortDetail(body, id)
-		if err != nil {
-			return drama, err
+		if drama.OnlineDate == "" || drama.Episodes <= 0 {
+			body, fetchErr := engine.downloader.fetchProviderText(ctx, hongguoBaseURL+"/detail?series_id="+url.QueryEscape(id), hongguoBaseURL+"/")
+			if fetchErr == nil {
+				if parsed, parseErr := parseHongguoSortDetail(body, id); parseErr == nil {
+					raw = parsed
+				} else if drama.Episodes > 0 {
+					return drama, parseErr
+				}
+			} else if drama.Episodes > 0 {
+				return drama, fetchErr
+			}
 		}
-	case sourceHuangdou:
-		row, err := engine.downloader.huangdouDetail(ctx, id)
-		if err != nil {
-			return drama, err
+		if raw.ID == drama.ID {
+			drama = mergeNativeDrama(drama, nativeNormalize(raw))
 		}
-		raw = huangdouDramaFromMap(row)
-		if raw.Heat == "" && drama.Heat == "" {
-			var decoded any
-			err = newHuangdouAPIClient(engine.downloader).call(ctx, "/drama/list", map[string]any{
-				"keywords": firstNonEmpty(raw.Title, drama.Title), "page": "1", "page_size": "50",
-			}, &decoded)
+		if drama.Episodes <= 0 {
+			_, chapters, err = engine.downloader.fetchHongguoChapters(ctx, id)
 			if err != nil {
 				return drama, err
 			}
-			for _, candidate := range huangdouList(decoded) {
-				if strings.TrimPrefix(mapString(candidate, "id", "drama_id"), "rp_") == id {
-					raw = mergeDramaMetadata(huangdouDramaFromMap(candidate), raw)
-					break
-				}
+			if len(chapters) > 0 {
+				drama.Episodes = len(chapters)
 			}
 		}
+		return drama, ctx.Err()
+	case sourceHuangguoAI:
+		raw, chapters, err = engine.downloader.fetchHuangguoAIDetail(ctx, id)
+	case sourceHuangju:
+		raw, chapters, err = engine.downloader.fetchHuangjuDetail(ctx, id)
+	case sourceYeguo:
+		raw, chapters, err = engine.downloader.fetchYeguoDetail(ctx, id)
+	case sourceDSD:
+		raw, chapters, err = engine.downloader.fetchDSDDetail(ctx, id)
+	default:
+		if isDuanjuProviderSource(source) {
+			raw, chapters, err = engine.downloader.fetchDuanjuDetail(ctx, source, id)
+		}
+	}
+	if err != nil {
+		return drama, err
 	}
 	if raw.ID == drama.ID {
 		drama = mergeNativeDrama(drama, nativeNormalize(raw))
+	}
+	if len(chapters) > 0 {
+		if source == sourceHuangju || source == sourceYeguo {
+			drama.Episodes = max(drama.Episodes, len(chapters))
+		} else {
+			drama.Episodes = len(chapters)
+		}
 	}
 	return drama, ctx.Err()
 }

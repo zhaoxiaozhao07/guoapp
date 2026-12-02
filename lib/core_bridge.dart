@@ -91,6 +91,78 @@ abstract class AppRepository {
     ResourceSettings settings,
   ) async => throw AppFailure('当前环境不支持资源设置');
   final catalogUpdates = CatalogUpdates();
+  final _episodeQueue = <Drama>[];
+  final _episodeQueuedIds = <String>{};
+  final _episodeActiveIds = <String>{};
+  final _episodeRetryAfter = <String, DateTime>{};
+  bool _episodeDrainScheduled = false;
+  static const _maxConcurrentEpisodeSupplements = 3;
+  static const _maxEpisodeQueueLength = 64;
+
+  bool get supportsEpisodeSupplement => false;
+
+  void scheduleEpisodeSupplement(Drama drama) {
+    if (!supportsEpisodeSupplement ||
+        drama.id.isEmpty ||
+        !SourceSite.isAvailable(drama.source)) {
+      return;
+    }
+    final current = catalogUpdates.current(drama);
+    if (current.episodes > 0) return;
+    if (_episodeActiveIds.contains(drama.id) ||
+        _episodeQueuedIds.contains(drama.id)) {
+      return;
+    }
+    final retryAfter = _episodeRetryAfter[drama.id];
+    if (retryAfter != null && DateTime.now().isBefore(retryAfter)) return;
+    if (_episodeQueue.length >= _maxEpisodeQueueLength) {
+      final dropped = _episodeQueue.removeAt(0);
+      _episodeQueuedIds.remove(dropped.id);
+    }
+    _episodeQueue.add(current);
+    _episodeQueuedIds.add(drama.id);
+    if (!_episodeDrainScheduled) {
+      _episodeDrainScheduled = true;
+      Future<void>.microtask(_drainEpisodeQueue);
+    }
+  }
+
+  void _drainEpisodeQueue() {
+    _episodeDrainScheduled = false;
+    while (_episodeActiveIds.length < _maxConcurrentEpisodeSupplements &&
+        _episodeQueue.isNotEmpty) {
+      final drama = _episodeQueue.removeLast();
+      _episodeQueuedIds.remove(drama.id);
+      if (catalogUpdates.current(drama).episodes > 0) continue;
+      _episodeActiveIds.add(drama.id);
+      unawaited(_runEpisodeSupplement(drama));
+    }
+  }
+
+  Future<void> _runEpisodeSupplement(Drama drama) async {
+    try {
+      final fresh = await supplementMetadata(drama);
+      if (fresh != null && fresh.episodes > 0) {
+        _episodeRetryAfter.remove(drama.id);
+        catalogUpdates.publish(fresh);
+      } else {
+        _episodeRetryAfter[drama.id] = DateTime.now().add(
+          const Duration(minutes: 2),
+        );
+      }
+    } catch (_) {
+      _episodeRetryAfter[drama.id] = DateTime.now().add(
+        const Duration(minutes: 2),
+      );
+    } finally {
+      _episodeActiveIds.remove(drama.id);
+      if (_episodeQueue.isNotEmpty && !_episodeDrainScheduled) {
+        _episodeDrainScheduled = true;
+        Future<void>.microtask(_drainEpisodeQueue);
+      }
+    }
+  }
+
   Future<void> cancelPreload() async {}
   Future<PlaybackPlan?> preload(
     Drama drama,
@@ -363,16 +435,20 @@ class NativeRepository extends AppRepository {
   }
 
   @override
+  bool get supportsEpisodeSupplement => !background;
+
+  @override
   Future<Drama?> supplementMetadata(Drama drama) async {
-    if (!(drama.source == 'hongguo' && drama.onlineDate.isEmpty ||
-        drama.source == 'huangdou' &&
-            (drama.heat.isEmpty || drama.vipStatus == null))) {
+    if (!SourceSite.isAvailable(drama.source)) return null;
+    if (access != null &&
+        (access!.locked || !access!.allowsSource(drama.source))) {
       return null;
     }
-    final result = await _read('metadata', {
-      'action': 'metadata',
-      'drama': drama.toJson(),
-    });
+    if (drama.episodes > 0 &&
+        !(drama.source == 'hongguo' && drama.onlineDate.isEmpty)) {
+      return null;
+    }
+    final result = await _call({'action': 'metadata', 'drama': drama.toJson()});
     return Drama.fromJson(Map<String, dynamic>.from(result['drama'] as Map));
   }
 

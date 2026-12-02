@@ -21,7 +21,6 @@ type Config struct {
 	Retries         int
 	InsecureTLS     bool
 	HuangguoAIURL   string
-	HuangdouURL     string
 	HongguoURL      string
 	HuangjuURL      string
 	HuangjuAPIURL   string
@@ -34,14 +33,10 @@ type Downloader struct {
 	rankings               rankingCache
 	cfg                    Config
 	client                 *http.Client
-	huangdouDetails        map[string]huangdouDetailEntry
-	huangdouDetailPending  map[string]*huangdouDetailCall
 	providerMu             sync.Mutex
 	providerHosts          map[string]string
 	huangguoAIRoutes       []string
 	huangguoAIRouteChecked bool
-	huangdouRoutes         []string
-	huangdouRouteChecked   bool
 	yeguoRoutes            []string
 	faguoEpisodeRoutes     map[string][]string
 	faguoPreferredLine     map[string]int
@@ -156,6 +151,7 @@ type nativeEngine struct {
 	mu               sync.Mutex
 	catalogs         map[string][]nativeDrama
 	catalogStates    map[string]nativeCatalogState
+	episodeCounts    map[string]int
 	categoryOptions  map[string][]nativeCategory
 	hongguoCatalog   *hongguoCatalogState
 	recommendations  map[string]nativeRecommendationState
@@ -269,7 +265,7 @@ func newNativeEngine(directory string) (*nativeEngine, error) {
 			}
 			return nil
 		}}
-	engine := &nativeEngine{downloader: d, directory: directory, catalogs: map[string][]nativeDrama{}, catalogStates: map[string]nativeCatalogState{}}
+	engine := &nativeEngine{downloader: d, directory: directory, catalogs: map[string][]nativeDrama{}, catalogStates: map[string]nativeCatalogState{}, episodeCounts: map[string]int{}}
 	engine.loadResourceSettings()
 	d.loadRankingCache()
 	engine.loadCatalogCache()
@@ -528,6 +524,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		for _, drama := range entry.Dramas {
 			result.Items = append(result.Items, nativeNormalize(drama))
 		}
+		engine.fillCachedEpisodes(result.Items)
 		result.Warning, result.Page = entry.Warning, 1
 		if entry.Limited && result.Warning == "" {
 			result.Warning = "已显示当前可获取的匹配结果，使用更完整的剧名可继续查找"
@@ -542,6 +539,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		for _, drama := range items {
 			result.Items = append(result.Items, nativeNormalize(drama))
 		}
+		engine.fillCachedEpisodes(result.Items)
 		result.HasMore = more
 		return result, nil
 	}
@@ -553,6 +551,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		for _, drama := range items {
 			result.Items = append(result.Items, nativeNormalize(drama))
 		}
+		engine.fillCachedEpisodes(result.Items)
 		result.HasMore = more
 		return result, nil
 	}
@@ -571,6 +570,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		for _, drama := range items {
 			result.Items = append(result.Items, nativeNormalize(drama))
 		}
+		engine.fillCachedEpisodes(result.Items)
 		result.HasMore = more
 		return result, nil
 	}
@@ -582,6 +582,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		for _, drama := range items {
 			result.Items = append(result.Items, nativeNormalize(drama))
 		}
+		engine.fillCachedEpisodes(result.Items)
 		return result, nil
 	}
 	if query != "" {
@@ -636,19 +637,6 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 			items, totalPages, err = d.fetchHongguoCategoryPage(ctx, "real-drama?page="+strconv.Itoa(page), "真人剧")
 			result.HasMore = page < totalPages
 		}
-	case sourceHuangdou:
-		client := newHuangdouAPIClient(d)
-		var decoded any
-		err = client.call(ctx, "/drama/list", map[string]any{"page": strconv.Itoa(page), "page_size": "30"}, &decoded)
-		if err == nil {
-			rows := huangdouList(decoded)
-			for _, row := range rows {
-				if drama := huangdouDramaFromMap(row); drama.ID != "" {
-					items = append(items, drama)
-				}
-			}
-			result.HasMore = len(rows) >= 30
-		}
 	case sourceHuangguoAI:
 		items, result.HasMore, err = d.fetchHuangguoAICatalogPage(ctx, page, category)
 	case sourceHuangju:
@@ -679,6 +667,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		seen[drama.ID] = true
 		result.Items = append(result.Items, nativeNormalize(drama))
 	}
+	engine.fillCachedEpisodes(result.Items)
 	engine.saveCatalogCache(cacheKey, &result)
 	return result, nil
 }
@@ -721,14 +710,6 @@ func (engine *nativeEngine) nativeDetail(ctx context.Context, drama nativeDrama)
 	if source == sourceHongguo {
 		raw := engine.downloader.hongguoCachedDrama(Drama{ID: drama.ID, Title: drama.Title, Source: source})
 		drama = mergeNativeDrama(drama, nativeNormalize(raw))
-	}
-	if source == sourceHuangdou {
-		if row, err := engine.downloader.huangdouDetail(ctx, sourceID); err == nil {
-			fresh := nativeNormalize(huangdouDramaFromMap(row))
-			if fresh.ID == drama.ID {
-				drama = mergeNativeDrama(drama, fresh)
-			}
-		}
 	}
 	drama.Source, drama.SourceID, drama.Episodes = source, sourceID, len(chapters)
 	if source == sourceHuangju || source == sourceYeguo {

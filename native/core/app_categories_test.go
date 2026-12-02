@@ -58,7 +58,7 @@ func TestNativeCategoryPaginationStaysIndependent(t *testing.T) {
 }
 
 func TestNativeCategoryDiscoveryUsesSourceLinks(t *testing.T) {
-	for _, source := range []string{sourceHongguo, sourceHuangdou, sourceHuangguoAI, sourceGuanguo, sourceFaguo, "huangguo-video", "cloudfront"} {
+	for _, source := range []string{sourceHongguo, sourceHuangju, sourceHuangguoAI, sourceGuanguo, sourceFaguo, "huangdou", "heguo", "huangguo-video", "cloudfront"} {
 		if validNativeCategory(source, "../other|source") {
 			t.Fatal("invalid category entered a cache namespace")
 		}

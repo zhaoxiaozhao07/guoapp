@@ -98,10 +98,17 @@ func maoguoDramaFromNode(node map[string]any, base string) Drama {
 	if id == "" {
 		return Drama{}
 	}
-	total := duanjuFindInt(node, "total_episode_num", "totalEpisodeNum", "total")
+	total := duanjuFindInt(node, "total_episode_num", "totalEpisodeNum", "total", "total_num")
+	if total <= 0 {
+		total = duanjuCardEpisodeCount(duanjuFindString(node, "total_num", "total_episode_num", "episode_desc"))
+	}
 	tags := duanjuStringList(node["tags"])
 	if len(tags) == 0 {
 		tags = duanjuStringList(node["tag_list"])
+	}
+	category := duanjuCSV(tags)
+	if category == "" {
+		category = duanjuPlainText(duanjuFindString(node, "sub_title", "category"))
 	}
 	return Drama{
 		ID:           providerDramaID(sourceMaoguo, id),
@@ -111,7 +118,8 @@ func maoguoDramaFromNode(node map[string]any, base string) Drama {
 		Intro:        duanjuPlainText(duanjuFindString(node, "intro", "description", "desc")),
 		Cover:        duanjuCover(base, node, "image_link", "imageLink", "cover", "cover_url"),
 		EpisodeCount: json.Number(strconv.Itoa(total)),
-		Category:     duanjuCSV(tags),
+		Category:     category,
+		Heat:         duanjuPlainText(duanjuFindString(node, "hot_value")),
 		Tags:         tags,
 		ChannelName:  duanjuSourceName(sourceMaoguo),
 	}

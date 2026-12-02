@@ -58,7 +58,7 @@ class CategoryRepository extends FixtureRepository {
     bool force = false,
   }) async {
     categoryRequests.add('$source|$category|$page');
-    if (source == 'huangdou' && failLegacy) throw AppFailure('合成入口失败');
+    if (source == 'yeguo' && failLegacy) throw AppFailure('合成入口失败');
     if (category == 'ai-manju' && pendingComic != null) {
       return pendingComic!.future;
     }
@@ -299,7 +299,7 @@ void main() {
       const group = SourceGroup('multi', '合成分组', [
         SourceSite('huangju', '剧果', '测试'),
         SourceSite('huangguoai', '黄果 AI', '测试'),
-        SourceSite('huangdou', '黄豆', '测试'),
+        SourceSite('yeguo', '野果', '测试'),
       ]);
       final first = await browser.load(group);
       expect(first.items.length, 2);
@@ -308,7 +308,7 @@ void main() {
       final next = await browser.load(group, more: true);
       expect(
         repository.categoryRequests
-            .where((request) => request == 'huangdou||1')
+            .where((request) => request == 'yeguo||1')
             .length,
         2,
       );

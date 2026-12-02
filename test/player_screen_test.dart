@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:duanju_app/follow_state.dart';
 import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/models.dart';
 import 'package:duanju_app/player_screen.dart';
@@ -59,7 +60,7 @@ void main() {
     }
   }
 
-  Future<void> mount(
+  Future<LocalStore> mount(
     WidgetTester tester,
     RouteRepository repository,
     ScriptedPlayer platform, {
@@ -93,6 +94,7 @@ void main() {
       ),
     );
     await settleOperations(tester);
+    return store;
   }
 
   Future<void> unmount(WidgetTester tester, ScriptedPlayer player) async {
@@ -558,6 +560,104 @@ void main() {
     } finally {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       messenger.setMockMethodCallHandler(AppDevice.channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('windows player supports follow modes while watching', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      final repository = RouteRepository();
+      final player = ScriptedPlayer();
+      final store = await mount(
+        tester,
+        repository,
+        player,
+        size: const Size(1280, 720),
+      );
+      final dramaId = FixtureRepository.free.id;
+      final desktopFollow = find.byKey(
+        const ValueKey('player-desktop-follow-status'),
+      );
+      expect(desktopFollow, findsOneWidget);
+      expect(
+        find.descendant(of: desktopFollow, matching: find.text('加入追剧')),
+        findsOneWidget,
+      );
+      expect(find.text('选集'), findsOneWidget);
+      expect(find.text('简介'), findsOneWidget);
+      expect(find.text('推荐'), findsOneWidget);
+      expect(find.text('下载'), findsOneWidget);
+
+      await tester.tap(desktopFollow);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.ancestor(
+          of: find.text('在看').last,
+          matching: find.byType(CheckedPopupMenuItem<String>),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(store.following(dramaId)?.status, FollowStatus.watching);
+      expect(
+        find.descendant(of: desktopFollow, matching: find.text('在看')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('简介'));
+      await settleOperations(tester);
+      final sideFollow = find.byKey(const ValueKey('player-follow-status'));
+      expect(sideFollow, findsOneWidget);
+      await tester.tap(sideFollow);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.ancestor(
+          of: find.text('已看').last,
+          matching: find.byType(CheckedPopupMenuItem<String>),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(store.following(dramaId)?.status, FollowStatus.watched);
+      expect(
+        find.descendant(of: desktopFollow, matching: find.text('已看 · 手动标记')),
+        findsOneWidget,
+      );
+
+      await tester.tap(desktopFollow);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.ancestor(
+          of: find.text('取消追剧').last,
+          matching: find.byType(PopupMenuItem<String>),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(store.following(dramaId), isNull);
+      expect(
+        find.descendant(of: desktopFollow, matching: find.text('加入追剧')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('player-desktop-settings')));
+      await tester.pumpAndSettle();
+      final plannedChip = find.byKey(
+        const ValueKey('player-menu-follow-planned'),
+      );
+      await tester.ensureVisible(plannedChip);
+      await tester.tap(plannedChip);
+      await tester.pumpAndSettle();
+      expect(store.following(dramaId)?.status, FollowStatus.planned);
+      await tester.tap(find.byTooltip('关闭菜单'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: desktopFollow, matching: find.text('想看')),
+        findsOneWidget,
+      );
+
+      await unmount(tester, player);
+    } finally {
       debugDefaultTargetPlatformOverride = null;
     }
   });

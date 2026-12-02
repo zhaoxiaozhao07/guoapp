@@ -20,7 +20,6 @@ import (
 
 const (
 	sourceHuangguoAI = "huangguoai"
-	sourceHuangdou   = "huangdou"
 	sourceHongguo    = "hongguo"
 	sourceHuangju    = "huangju"
 	sourceYeguo      = "yeguo"
@@ -86,7 +85,7 @@ func splitProviderDramaID(id string) (source, sourceID string, ok bool) {
 
 func isHuangguoProviderSource(source string) bool {
 	switch canonicalProviderSource(source) {
-	case sourceHuangguoAI, sourceHuangdou, sourceHongguo, sourceHuangju, sourceYeguo, sourceDSD:
+	case sourceHuangguoAI, sourceHongguo, sourceHuangju, sourceYeguo, sourceDSD:
 		return true
 	default:
 		return isDuanjuProviderSource(source)
@@ -98,8 +97,6 @@ func canonicalProviderSource(source string) string {
 	switch key {
 	case "huangguo", "huangguoai", "huangguoai.ai":
 		return sourceHuangguoAI
-	case "huangdou":
-		return sourceHuangdou
 	case "hongguo", "hongguoduanju.com":
 		return sourceHongguo
 	case "huangju", "huangju.net", "api.huangju.net":
@@ -111,9 +108,6 @@ func canonicalProviderSource(source string) string {
 	}
 	if canonical, found := duanjuSourceAliases[key]; found {
 		return canonical
-	}
-	if huangdouIsKnownHost(key) {
-		return sourceHuangdou
 	}
 	return strings.TrimSpace(source)
 }
@@ -207,8 +201,6 @@ func (d *Downloader) GetHuangguoChapters(ctx context.Context, source, sourceID s
 	switch canonicalProviderSource(source) {
 	case sourceHuangguoAI:
 		return d.fetchHuangguoAIChapters(ctx, sourceID)
-	case sourceHuangdou:
-		return d.fetchHuangdouChapters(ctx, sourceID)
 	case sourceHongguo:
 		return d.fetchHongguoChapters(ctx, sourceID)
 	case sourceHuangju:
@@ -540,9 +532,6 @@ func (d *Downloader) providerSourceForURL(raw string) string {
 	if d.isHuangguoAIKnownURL(raw) {
 		return sourceHuangguoAI
 	}
-	if d.isHuangdouKnownURL(raw) {
-		return sourceHuangdou
-	}
 	if d.isYeguoKnownURL(raw) {
 		return sourceYeguo
 	}
@@ -784,13 +773,17 @@ func parseHuangguoAIDramaCards(rawHTML, pageURL, category string) []Drama {
 	}
 	markup := huangguoNonContent.ReplaceAllString(rawHTML, "")
 	for _, block := range splitHuangguoAICardBlocks(markup) {
-		sourceID := cleanID(firstNonEmpty(extractAttr(block, "data-track-id"), detailIDFromString(extractAttr(block, "href"))))
+		href := extractAttr(block, "href")
+		if strings.Contains(strings.ToLower(href), "/search/") {
+			continue
+		}
+		sourceID := cleanID(firstNonEmpty(extractAttr(block, "data-track-id"), detailIDFromString(href)))
 		if sourceID == "" {
-			if m := reDetailHref.FindStringSubmatch(block); len(m) > 2 {
+			if m := reDetailHref.FindStringSubmatch(block); len(m) > 2 && !strings.Contains(strings.ToLower(m[1]), "/search/") {
 				sourceID = cleanID(m[2])
 			}
 		}
-		if sourceID == "" {
+		if sourceID == "" || !rankingSourceID.MatchString(sourceID) {
 			continue
 		}
 		title := huangguoCardTitle(block, sourceID)
@@ -819,10 +812,17 @@ func parseHuangguoAIDramaCards(rawHTML, pageURL, category string) []Drama {
 		add(dr)
 	}
 	for _, m := range reDetailHref.FindAllStringSubmatchIndex(markup, -1) {
-		if len(m) < 6 || m[4] < 0 || m[5] < 0 {
+		if len(m) < 6 || m[2] < 0 || m[3] < 0 || m[4] < 0 || m[5] < 0 {
+			continue
+		}
+		href := markup[m[2]:m[3]]
+		if strings.Contains(strings.ToLower(href), "/search/") {
 			continue
 		}
 		sourceID := cleanID(markup[m[4]:m[5]])
+		if !rankingSourceID.MatchString(sourceID) {
+			continue
+		}
 		block := markup[m[0]:m[1]]
 		title := firstHuangguoTitle(sourceID, huangguoCardTitle(block, sourceID), cleanText(block))
 		if title == "" {
