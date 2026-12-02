@@ -211,3 +211,135 @@ func TestHuangguoAIPlaybackUsesDynamicEndpointAndCDNHeader(t *testing.T) {
 		t.Fatalf("expected hevc fallback variant: %+v", media.Variants)
 	}
 }
+
+func TestHuangguoAICatalogPaginationHonorsJSONPagesAndSkipsExhaustedSubcategories(t *testing.T) {
+	originalRequests := map[string]int{}
+	manjuRequests := map[string]int{}
+	htmlCards := func(prefix string, count int) string {
+		var b strings.Builder
+		b.WriteString(`<section class="hg-list-page"><div class="hg-card-grid is-active" data-channel-panel="drama">`)
+		for i := 1; i <= count; i++ {
+			id := fmt.Sprintf("%s%d", prefix, i)
+			fmt.Fprintf(&b, `<div class="hg-drama-card" data-track-id="%s" data-track-title="合成%s"><a href="/video/%s/">合成%s</a></div>`, id, id, id, id)
+		}
+		b.WriteString(`</div><div class="hg-channel-pager" data-channel-panel="drama"><span class="hg-pager__jump" data-jump-tpl="/original/{page}/" data-first-url="/original/" data-pages="2"></span></div></section>`)
+		return b.String()
+	}
+	jsonItems := func(prefix string, page, count, pages int) string {
+		var rows []string
+		for i := 1; i <= count; i++ {
+			id := fmt.Sprintf("%s%d", prefix, (page-1)*24+i)
+			rows = append(rows, fmt.Sprintf(`{"id":"%s","title":"合成%s","episode_count":10}`, id, id))
+		}
+		return fmt.Sprintf(`{"status":1,"data":{"items":[%s],"pagination":{"page":%d,"pages":%d,"size":24,"total":%d}}}`, strings.Join(rows, ","), page, pages, pages*24)
+	}
+	d := sourceFixtureDownloader(t, func(request *http.Request) (*http.Response, error) {
+		switch request.URL.Path {
+		case "/api/videos/category/original":
+			return sourceFixtureResponse(request, http.StatusOK, `{"data":[],"status":0,"msg":"分类不存在"}`), nil
+		case "/original/":
+			originalRequests["1"]++
+			return sourceFixtureResponse(request, http.StatusOK, htmlCards("100", 39)), nil
+		case "/original/2/":
+			originalRequests["2"]++
+			return sourceFixtureResponse(request, http.StatusOK, htmlCards("200", 25)), nil
+		case "/original/3/":
+			originalRequests["3"]++
+			return sourceFixtureResponse(request, http.StatusNotFound, "not found"), nil
+		case "/api/videos/category/ai-manju":
+			page := request.URL.Query().Get("page")
+			manjuRequests[page]++
+			if page == "1" {
+				return sourceFixtureResponse(request, http.StatusOK, jsonItems("300", 1, 24, 1)), nil
+			}
+			t.Fatalf("exhausted ai-manju should not be requested for page %s", page)
+		case "/api/videos/category/ai-duanju":
+			page := request.URL.Query().Get("page")
+			switch page {
+			case "1":
+				return sourceFixtureResponse(request, http.StatusOK, jsonItems("400", 1, 24, 3)), nil
+			case "2":
+				return sourceFixtureResponse(request, http.StatusOK, jsonItems("400", 2, 24, 3)), nil
+			case "3":
+				return sourceFixtureResponse(request, http.StatusOK, jsonItems("400", 3, 24, 3)), nil
+			}
+		}
+		t.Fatalf("unexpected request: %s", request.URL.String())
+		return nil, nil
+	})
+	d.huangguoAIRoutes = []string{"https://edge9.rotated-future.test"}
+	d.huangguoAIRouteChecked = true
+
+	if items, more, err := d.fetchHuangguoAICatalogPage(context.Background(), 1, ""); err != nil || !more || len(items) == 0 {
+		t.Fatalf("page 1 failed: count=%d more=%t err=%v", len(items), more, err)
+	}
+	if items, more, err := d.fetchHuangguoAICatalogPage(context.Background(), 2, ""); err != nil || !more || len(items) != 49 {
+		t.Fatalf("page 2 failed: count=%d more=%t err=%v", len(items), more, err)
+	}
+	if items, more, err := d.fetchHuangguoAICatalogPage(context.Background(), 3, ""); err != nil || more || len(items) != 24 {
+		t.Fatalf("page 3 should finish cleanly without 404 warning: count=%d more=%t err=%v", len(items), more, err)
+	}
+	if originalRequests["3"] != 0 || manjuRequests["2"] != 0 {
+		t.Fatalf("exhausted subcategories were fetched past limit: original=%v manju=%v", originalRequests, manjuRequests)
+	}
+
+	d.clearHuangguoAIPageLimit("original")
+	items, more, err := d.fetchHuangguoAICatalogPage(context.Background(), 3, "original")
+	if err != nil || more || len(items) != 0 {
+		t.Fatalf("out-of-range 404 after restart was not resolved via page 1 limit: items=%d more=%t err=%v", len(items), more, err)
+	}
+	if originalRequests["3"] != 1 {
+		t.Fatalf("expected one 404 probe for original page 3, got %v", originalRequests)
+	}
+}
+
+func TestHuangguoAIHTMLFallbackIsolatesMatchingChannelPanelAndPagination(t *testing.T) {
+	d := sourceFixtureDownloader(t, func(request *http.Request) (*http.Response, error) {
+		switch request.URL.Path {
+		case "/api/videos/category/ai-duanju":
+			return sourceFixtureResponse(request, http.StatusOK, `{"data":[],"status":0,"msg":"获取视频列表失败"}`), nil
+		case "/ai-duanju/45/":
+			body := `<section class="hg-list-page hg-channel-page">
+<div class="hg-card-grid is-active" data-channel-panel="latest">
+<div class="hg-drama-card" data-track-id="4501" data-track-title="末页剧集"><a href="/video/4501/">末页剧集</a></div>
+</div>
+<div class="hg-channel-pager" data-channel-panel="latest"><nav class="hg-pager"><button class="hg-pager__arrow" title="下一页" disabled></button><span class="hg-pager__jump" data-jump-tpl="/ai-duanju/{page}/" data-first-url="/ai-duanju/" data-pages="45"></span></nav></div>
+<div class="hg-card-grid" data-channel-panel="hot" hidden>
+<div class="hg-drama-card" data-track-id="9999" data-track-title="隐藏热门重复剧"><a href="/video/9999/">隐藏热门重复剧</a></div>
+</div>
+<div class="hg-channel-pager" data-channel-panel="hot" hidden><nav class="hg-pager"><a class="hg-pager__arrow" href="/ai-duanju/hot/2/" rel="next" title="下一页"></a><span class="hg-pager__jump" data-jump-tpl="/ai-duanju/hot/{page}/" data-first-url="/ai-duanju/hot/" data-pages="50"></span></nav></div>
+</section>`
+			return sourceFixtureResponse(request, http.StatusOK, body), nil
+		default:
+			t.Fatalf("unexpected request: %s", request.URL.String())
+		}
+		return nil, nil
+	})
+	d.huangguoAIRoutes = []string{"https://edge9.rotated-future.test"}
+	d.huangguoAIRouteChecked = true
+	items, more, err := d.fetchHuangguoAICatalogPage(context.Background(), 45, "ai-duanju")
+	if err != nil || more || len(items) != 1 || items[0].ID != "huangguoai:4501" {
+		t.Fatalf("html fallback leaked hidden panel or false next page: items=%+v more=%t err=%v", items, more, err)
+	}
+}
+
+func TestHuangguoAISearchLastPageStopsWithoutFalseNext(t *testing.T) {
+	var cards strings.Builder
+	cards.WriteString(`<section class="hg-list-page"><div class="hg-search-results"><div class="hg-card-grid">`)
+	for i := 1; i <= 25; i++ {
+		fmt.Fprintf(&cards, `<div class="hg-drama-card" data-track-id="%d" data-track-title="结果%d"><a href="/video/%d/">结果%d</a></div>`, i, i, i, i)
+	}
+	cards.WriteString(`</div><span class="hg-pager__jump" data-jump-tpl="/search/video/AI/{page}/" data-first-url="/search/video/AI/" data-pages="3"></span></div></section>`)
+	d := sourceFixtureDownloader(t, func(request *http.Request) (*http.Response, error) {
+		if request.URL.Path != "/search/video/AI/3/" {
+			t.Fatalf("unexpected search path: %s", request.URL.String())
+		}
+		return sourceFixtureResponse(request, http.StatusOK, cards.String()), nil
+	})
+	d.huangguoAIRoutes = []string{"https://edge9.rotated-future.test"}
+	d.huangguoAIRouteChecked = true
+	items, more, err := d.searchHuangguoAI(context.Background(), "AI", 3)
+	if err != nil || more || len(items) != 25 {
+		t.Fatalf("search last page falsely reported more: count=%d more=%t err=%v", len(items), more, err)
+	}
+}

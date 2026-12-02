@@ -676,6 +676,45 @@ func huangguoAIListHTML(rawHTML string) string {
 	return rawHTML
 }
 
+func huangguoAIListHTMLForPath(rawHTML, pathPrefix string) string {
+	block := huangguoAIListHTML(rawHTML)
+	if !strings.Contains(block, "data-channel-panel=") {
+		return block
+	}
+	targetPanel := ""
+	jumpTemplate := pathPrefix + "{page}/"
+	for _, pager := range huangguoClassBlocks(block, "hg-channel-pager") {
+		if strings.Contains(pager, `data-first-url="`+pathPrefix+`"`) ||
+			strings.Contains(pager, `data-first-url='`+pathPrefix+`'`) ||
+			strings.Contains(pager, `data-jump-tpl="`+jumpTemplate+`"`) ||
+			strings.Contains(pager, `data-jump-tpl='`+jumpTemplate+`'`) {
+			targetPanel = extractAttr(pager, "data-channel-panel")
+			if targetPanel != "" {
+				break
+			}
+		}
+	}
+	activeGrid := ""
+	for _, grid := range huangguoClassBlocks(block, "hg-card-grid") {
+		panel := extractAttr(grid, "data-channel-panel")
+		if targetPanel != "" && panel == targetPanel {
+			return grid
+		}
+		if activeGrid == "" {
+			for _, class := range strings.Fields(extractAttr(grid, "class")) {
+				if class == "is-active" {
+					activeGrid = grid
+					break
+				}
+			}
+		}
+	}
+	if activeGrid != "" {
+		return activeGrid
+	}
+	return block
+}
+
 func (d *Downloader) searchHuangguoAI(ctx context.Context, query string, page int) ([]Drama, bool, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -719,12 +758,12 @@ func (d *Downloader) searchHuangguoAI(ctx context.Context, query string, page in
 			}
 			block := huangguoAISearchResultHTML(body)
 			items := parseHuangguoAIDramaCards(block, address, "")
-			nextLink := fmt.Sprintf(`/search/video/%s/%d/`, escaped, page+1)
-			more := strings.Contains(body, `rel="next"`) || strings.Contains(body, "rel='next'") || strings.Contains(body, nextLink) || len(items) >= 20
+			_, hasNext := parseHuangguoAIHTMLPagination(body, "/search/video/"+escaped+"/", page)
+			more := len(items) > 0 && hasNext
 			if len(items) > 0 {
 				return items, more, nil
 			}
-			empty, emptyMore = items, more
+			empty, emptyMore = items, false
 		}
 	}
 	if empty != nil || lastErr == nil {

@@ -22,6 +22,9 @@ class CategoryRepository extends FixtureRepository {
   Completer<CatalogPage>? pendingComic;
   bool failLegacy = false;
   bool paginate = false;
+  bool paginateHuangguo = false;
+  bool repeatHuangguoPages = false;
+  bool failNextPage = false;
   final rankRequests = <String>[];
 
   @override
@@ -59,8 +62,23 @@ class CategoryRepository extends FixtureRepository {
   }) async {
     categoryRequests.add('$source|$category|$page');
     if (source == 'yeguo' && failLegacy) throw AppFailure('合成入口失败');
+    if (failNextPage && page > 1) throw AppFailure('合成下一页加载失败');
     if (category == 'ai-manju' && pendingComic != null) {
       return pendingComic!.future;
+    }
+    if (repeatHuangguoPages && source == 'huangguoai') {
+      return CatalogPage(
+        const [
+          Drama(
+            id: 'huangguoai:repeat-1',
+            source: 'huangguoai',
+            title: '重复剧集',
+            category: 'AI 短剧',
+          ),
+        ],
+        page: page,
+        hasMore: true,
+      );
     }
     return CatalogPage(
       [
@@ -68,11 +86,17 @@ class CategoryRepository extends FixtureRepository {
           id: '$source:$category:$page',
           source: source,
           title: '$source · ${category.isEmpty ? '全部' : category}',
-          category: source == 'hongguo' ? '异能' : '',
+          category: source == 'hongguo'
+              ? '异能'
+              : category == 'ai-duanju'
+              ? 'AI 短剧'
+              : '',
         ),
       ],
       page: page,
-      hasMore: paginate && source == 'huangju' && page == 1,
+      hasMore:
+          (paginate && source == 'huangju' && page == 1) ||
+          (paginateHuangguo && source == 'huangguoai' && page <= 3),
     );
   }
 
@@ -345,4 +369,78 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test(
+    'remote category pagination stays isolated from shared library cache and stops duplicate loops',
+    () async {
+      final repository = CategoryRepository()..paginateHuangguo = true;
+      repository.cachedPages['huangguoai'] = CatalogPage(const [
+        Drama(
+          id: 'huangguoai:ai-duanju:2',
+          source: 'huangguoai',
+          title: '全站缓存里的第2页短剧',
+          category: 'AI 短剧',
+        ),
+        Drama(
+          id: 'huangguoai:ai-duanju:3',
+          source: 'huangguoai',
+          title: '全站缓存里的第3页短剧',
+          category: 'AI 短剧',
+        ),
+      ], page: 3);
+      final browser = CatalogBrowser(repository);
+      const group = SourceGroup('huangguoai', '黄果 AI', [
+        SourceSite('huangguoai', '黄果 AI', 'AI 短剧'),
+      ]);
+      await browser.loadCategories(group);
+      final first = await browser.load(group, category: 'category:AI 短剧');
+      expect(first.items.map((item) => item.id), ['huangguoai:ai-duanju:1']);
+      final second = await browser.load(
+        group,
+        category: 'category:AI 短剧',
+        more: true,
+      );
+      expect(second.items.map((item) => item.id), [
+        'huangguoai:ai-duanju:1',
+        'huangguoai:ai-duanju:2',
+      ]);
+
+      final dupRepo = CategoryRepository()..repeatHuangguoPages = true;
+      final dupBrowser = CatalogBrowser(dupRepo);
+      await dupBrowser.loadCategories(group);
+      final page1 = await dupBrowser.load(group, category: 'category:AI 短剧');
+      expect(page1.hasMore, isTrue);
+      final page2 = await dupBrowser.load(
+        group,
+        category: 'category:AI 短剧',
+        more: true,
+      );
+      expect(page2.hasMore, isTrue);
+      final page3 = await dupBrowser.load(
+        group,
+        category: 'category:AI 短剧',
+        more: true,
+      );
+      expect(page3.hasMore, isFalse);
+    },
+  );
+
+  testWidgets('home catalog displays load-more failure and lets user retry', (
+    tester,
+  ) async {
+    final repository = CategoryRepository()
+      ..paginateHuangguo = true
+      ..failNextPage = true;
+    await mount(tester, repository, source: 'huangguoai');
+    expect(find.text('加载更多'), findsOneWidget);
+    await tester.tap(find.text('加载更多'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('合成下一页加载失败'), findsOneWidget);
+    expect(find.text('重试加载'), findsOneWidget);
+    repository.failNextPage = false;
+    await tester.tap(find.text('重试加载'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('合成下一页加载失败'), findsNothing);
+    expect(repository.categoryRequests, contains('huangguoai||2'));
+  }, skip: !allSourcesEnabled);
 }

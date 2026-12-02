@@ -44,6 +44,38 @@ func huangguoClassBlock(raw, className string) string {
 	return ""
 }
 
+func huangguoClassBlocks(raw, className string) []string {
+	var blocks []string
+	offset := 0
+	for offset < len(raw) {
+		match := huangguoHTMLTag.FindStringSubmatchIndex(raw[offset:])
+		if match == nil {
+			break
+		}
+		start := offset + match[0]
+		end := offset + match[1]
+		if match[3] > match[2] {
+			offset = end
+			continue
+		}
+		matched := false
+		for _, class := range strings.Fields(extractAttr(raw[start:end], "class")) {
+			if class == className {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			block := huangguoElementBlock(raw, start, end, raw[offset+match[4]:offset+match[5]])
+			blocks = append(blocks, block)
+			offset = start + len(block)
+			continue
+		}
+		offset = end
+	}
+	return blocks
+}
+
 func huangguoClassText(raw, className string) string {
 	return cleanText(huangguoClassBlock(raw, className))
 }

@@ -37,6 +37,7 @@ type Downloader struct {
 	providerHosts          map[string]string
 	huangguoAIRoutes       []string
 	huangguoAIRouteChecked bool
+	huangguoAIPages        map[string]huangguoAIPageLimit
 	yeguoRoutes            []string
 	faguoEpisodeRoutes     map[string][]string
 	faguoPreferredLine     map[string]int

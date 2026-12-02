@@ -50,6 +50,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
+  bool _failedMore = false;
   String? _error;
   int _generation = 0;
   int _tab = 0;
@@ -262,6 +263,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       _items = [];
       _hasMore = true;
+      _failedMore = false;
       _error = null;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -443,6 +445,7 @@ class _HomeScreenState extends State<HomeScreen> {
         !_hasMore ||
         _loading ||
         _loadingMore ||
+        _failedMore ||
         !_scroll.hasClients) {
       return;
     }
@@ -457,6 +460,7 @@ class _HomeScreenState extends State<HomeScreen> {
           !_hasMore ||
           _loading ||
           _loadingMore ||
+          _failedMore ||
           !_scroll.hasClients) {
         return;
       }
@@ -518,6 +522,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final query = _onlineSearch ? _search.text.trim() : '';
     setState(() {
       _error = null;
+      _failedMore = false;
       if (query.isNotEmpty) _categorySelections[group.id] = '';
       if (more) {
         _loadingMore = true;
@@ -544,6 +549,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _error = partial
             ? null
             : (result.warning.isEmpty ? null : result.warning);
+        _failedMore = !partial && more && result.warning.isNotEmpty;
       });
       if (partial) return;
       if (query.isNotEmpty && !cached) {
@@ -603,6 +609,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _loading = false;
         _loadingMore = false;
+        _failedMore = more;
         _error = error.toString();
       });
     } finally {
@@ -653,6 +660,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _allSources = allSources;
       _items = [];
       _hasMore = true;
+      _failedMore = false;
       _submittedQuery = '';
       _error = null;
     });
@@ -1385,15 +1393,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             footer: Padding(
                               padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
                               child: Center(
-                                child: _loadingMore
-                                    ? const CircularProgressIndicator()
-                                    : _hasMore
-                                    ? RemoteButton(
-                                        label: '加载更多',
-                                        icon: Icons.expand_more,
-                                        onPressed: () => _load(more: true),
-                                      )
-                                    : const Text('已经看到这里的全部剧集'),
+                                child: _catalogFooter(
+                                  context,
+                                  television: true,
+                                ),
                               ),
                             ),
                           );
@@ -1427,27 +1430,17 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               SliverToBoxAdapter(
                                 child: Padding(
-                                  padding: const EdgeInsets.only(bottom: 24),
+                                  padding: EdgeInsets.fromLTRB(
+                                    padding,
+                                    0,
+                                    padding,
+                                    24,
+                                  ),
                                   child: Center(
-                                    child: _loadingMore
-                                        ? const CircularProgressIndicator()
-                                        : _hasMore
-                                        ? OutlinedButton.icon(
-                                            onPressed: () => _load(more: true),
-                                            icon: const Icon(
-                                              Icons.expand_more_rounded,
-                                            ),
-                                            label: const Text('加载更多'),
-                                          )
-                                        : Text(
-                                            '已经看到这里的全部剧集',
-                                            style: TextStyle(
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.onSurfaceVariant,
-                                              fontSize: 12,
-                                            ),
-                                          ),
+                                    child: _catalogFooter(
+                                      context,
+                                      television: false,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1462,6 +1455,64 @@ class _HomeScreenState extends State<HomeScreen> {
             _selectionBar(safeBottom: false),
         ],
       ],
+    );
+  }
+
+  Widget _catalogFooter(BuildContext context, {required bool television}) {
+    if (_loadingMore) {
+      return const CircularProgressIndicator();
+    }
+    if (_failedMore && _error != null) {
+      final retry = television
+          ? RemoteButton(
+              label: '重试加载',
+              icon: Icons.refresh_rounded,
+              onPressed: () => _load(more: true),
+            )
+          : OutlinedButton.icon(
+              onPressed: () => _load(more: true),
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('重试加载'),
+            );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _error!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.error,
+              fontSize: television ? 14 : 12,
+            ),
+          ),
+          const SizedBox(height: 8),
+          retry,
+        ],
+      );
+    }
+    if (_hasMore) {
+      return television
+          ? RemoteButton(
+              label: '加载更多',
+              icon: Icons.expand_more,
+              onPressed: () => _load(more: true),
+            )
+          : OutlinedButton.icon(
+              onPressed: () => _load(more: true),
+              icon: const Icon(Icons.expand_more_rounded),
+              label: const Text('加载更多'),
+            );
+    }
+    return Text(
+      '已经看到这里的全部剧集',
+      style: television
+          ? null
+          : TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 12,
+            ),
     );
   }
 

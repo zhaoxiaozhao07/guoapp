@@ -56,7 +56,7 @@ class LibraryUpdater extends ChangeNotifier {
     _errors.remove(status.source);
     final revision =
         '${status.operation}|${status.startedAt}|${status.finishedAt}|'
-        '${status.updatedAt}|${status.count}|${status.storageError}';
+        '${status.storageError}';
     if (!status.running &&
         (status.finishedAt != null || submitted) &&
         {

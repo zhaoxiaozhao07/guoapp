@@ -26,6 +26,7 @@ class _CatalogEntry {
   List<Drama> items = [];
   int page = 0;
   int nextPage = 1;
+  int stagnantPages = 0;
   bool hasMore = true;
   bool fresh = false;
 }
@@ -202,6 +203,9 @@ class CatalogBrowser {
       }
       if (choice != null) {
         for (final source in group.sources) {
+          if (!choice.category.local && requests.containsKey(source.id)) {
+            continue;
+          }
           for (final item in _library[source.id]?.values ?? const <Drama>[]) {
             if (choice.category.local ||
                 categoryName(item.category) == choice.category.name) {
@@ -251,6 +255,7 @@ class CatalogBrowser {
           entry.items = cached.items;
           entry.page = cached.page;
           entry.nextPage = cached.page + 1;
+          entry.stagnantPages = 0;
           entry.hasMore = cached.hasMore || cached.warning.isNotEmpty;
           entry.fresh = cached.fresh && cached.warning.isEmpty;
           if (cached.warning.isNotEmpty) failures[source] = cached.warning;
@@ -281,17 +286,35 @@ class CatalogBrowser {
           force: force,
         );
         if (generation != session.generation) return;
+        final previousCount = more ? entry.items.length : 0;
         final items = <String, Drama>{
           if (more)
             for (final item in entry.items) item.id: item,
           for (final item in result.items) item.id: item,
         };
+        final added = items.length - previousCount;
         entry.items = items.values.toList();
         entry.page = result.page;
         entry.nextPage = result.warning.isEmpty ? result.page + 1 : page;
-        entry.hasMore =
+        var hasMore =
             (query.isEmpty || SourceSite.byId(source).pagedSearch) &&
             (result.hasMore || result.warning.isNotEmpty);
+        if (!more) {
+          entry.stagnantPages = 0;
+        } else if (result.warning.isEmpty) {
+          if (added > 0) {
+            entry.stagnantPages = 0;
+          } else if (result.items.isEmpty) {
+            entry.stagnantPages = 0;
+            hasMore = false;
+          } else {
+            entry.stagnantPages++;
+            if (entry.stagnantPages >= 2) {
+              hasMore = false;
+            }
+          }
+        }
+        entry.hasMore = hasMore;
         entry.fresh = result.fresh && result.warning.isEmpty;
         if (query.isEmpty) _remember(source, result.items);
         if (result.warning.isNotEmpty) {

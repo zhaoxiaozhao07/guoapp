@@ -51,6 +51,19 @@ void main() {
       expect(changed, ['hongguo']);
       expect(updater.busy('hongguo'), isFalse);
       expect(repository.requests, isEmpty);
+      repository.statuses['hongguo'] = SourceStatus.fromJson({
+        'source': 'hongguo',
+        'operation': 'update',
+        'running': false,
+        'stage': '已完成',
+        'startedAt': '2026-09-21T08:00:00Z',
+        'finishedAt': '2026-09-21T08:01:00Z',
+        'updatedAt': '2026-09-21T08:05:00Z',
+        'count': 27,
+        'page': 5,
+      });
+      await updater.refresh();
+      expect(changed, ['hongguo']);
     },
   );
 
